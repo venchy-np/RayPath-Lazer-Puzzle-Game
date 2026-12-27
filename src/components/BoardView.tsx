@@ -1,22 +1,69 @@
-import React, { useMemo } from 'react';
-import { ABSORBER_CHARGE_DURATION } from '../game/engine';
+import React, { useMemo, useState } from 'react';
+import { BEAM_PALETTES, getPortalPalette } from '../game/colors';
+import {
+  ABSORBER_CHARGE_DURATION,
+  buildEffectiveLevel,
+  isPlaceableCell,
+  reflectDir,
+} from '../game/engine';
 import {
   cellKey,
   Dir,
+  FilterMap,
+  HintTarget,
   LevelDef,
-  MirrorCell,
   MirrorMap,
+  NearMissInfo,
+  PlacedItemMap,
   SimulationResult,
+  TrayItemDef,
 } from '../game/types';
 import { LaserCanvas } from './LaserCanvas';
+import { getDragAccentColor, TrayIcon } from './OpticalTray';
+
+export interface ActiveDragState {
+  source: 'tray' | 'board';
+  item: TrayItemDef;
+  fromCell?: { x: number; y: number };
+  pointerX: number;
+  pointerY: number;
+  hoverCell: { x: number; y: number } | null;
+  overTray: boolean;
+}
+
+export interface RecentDropState {
+  key: string;
+  tick: number;
+  color: string;
+}
 
 interface BoardViewProps {
   level: LevelDef;
   mirrors: MirrorMap;
+  filters?: FilterMap;
+  placed?: PlacedItemMap;
+  selectedTrayItemId?: string | null;
   simulation: SimulationResult | null;
   simTime: number;
   interactive?: boolean;
+  nearMiss?: NearMissInfo | null;
+  hintTarget?: HintTarget | null;
+  victoryBurst?: boolean;
+  liveEditTick?: number;
+  bedRef?: React.RefObject<HTMLDivElement | null>;
+  activeDrag?: ActiveDragState | null;
+  recentDrop?: RecentDropState | null;
+  shouldSuppressClickRef?: React.MutableRefObject<boolean>;
   onToggleMirror?: (x: number, y: number) => void;
+  onCycleFilter?: (x: number, y: number) => void;
+  onPlaceItem?: (itemId: string, x: number, y: number) => void;
+  onReturnPlacedItem?: (x: number, y: number) => void;
+  onPlacedPointerDown?: (
+    x: number,
+    y: number,
+    item: TrayItemDef,
+    e: React.PointerEvent<HTMLButtonElement>
+  ) => void;
 }
 
 const EMITTER_ANGLE: Record<Dir, number> = {
@@ -33,32 +80,63 @@ function clamp01(v: number): number {
 export function BoardView({
   level,
   mirrors,
+  filters = {},
+  placed = {},
+  selectedTrayItemId = null,
   simulation,
   simTime,
   interactive = true,
+  nearMiss = null,
+  hintTarget = null,
+  victoryBurst = false,
+  liveEditTick = 0,
+  bedRef,
+  activeDrag = null,
+  recentDrop = null,
+  shouldSuppressClickRef,
   onToggleMirror,
+  onCycleFilter,
+  onPlaceItem,
+  onReturnPlacedItem,
+  onPlacedPointerDown,
 }: BoardViewProps) {
   const size = level.size;
+  const [tapHoverCell, setTapHoverCell] = useState<{ x: number; y: number } | null>(null);
 
-  const rotatableMirrors = useMemo(
-    () =>
-      level.cells.filter(
-        (c): c is MirrorCell => c.kind === 'mirror' && !c.fixed
-      ),
-    [level.cells]
+  const effectiveLevel = useMemo(
+    () => buildEffectiveLevel(level, placed),
+    [level, placed]
   );
 
-  // Track which mirrors are currently reflecting a beam and which energy color
+  const trayById = useMemo(() => {
+    const map: Record<string, TrayItemDef> = {};
+    for (const item of level.tray ?? []) {
+      map[item.id] = item;
+    }
+    return map;
+  }, [level.tray]);
+
+  // Build map tracking which mirrors are currently reflecting a beam + color + outgoing dir(s)
   const mirrorGlowMap = useMemo(() => {
-    const map: Record<string, { cyan: boolean; amber: boolean }> = {};
+    const map: Record<
+      string,
+      { colorHex: string; outDirs: Array<{ dir: Dir; colorHex: string }> }
+    > = {};
     if (!simulation || simTime <= 0) return map;
     for (const seg of simulation.segments) {
       if (seg.exitsGrid || simTime < seg.endTime) continue;
       const k = cellKey(Math.round(seg.toX), Math.round(seg.toY));
-      if (!mirrors[k]) continue;
-      if (!map[k]) map[k] = { cyan: false, amber: false };
-      if (seg.sourceKind === 'absorber') map[k].amber = true;
-      else map[k].cyan = true;
+      const orient = mirrors[k];
+      if (!orient) continue;
+      const colorHex =
+        seg.sourceKind === 'absorber' && seg.color === 'white'
+          ? '#FFAE2B'
+          : BEAM_PALETTES[seg.color].hex;
+      if (!map[k]) map[k] = { colorHex, outDirs: [] };
+      const outDir = reflectDir(seg.dir, orient);
+      if (!map[k].outDirs.some((d) => d.dir === outDir && d.colorHex === colorHex)) {
+        map[k].outDirs.push({ dir: outDir, colorHex });
+      }
     }
     return map;
   }, [mirrors, simulation, simTime]);
@@ -69,37 +147,55 @@ export function BoardView({
     return Object.values(simulation.absorberFireTimes).some((t) => simTime >= t);
   }, [simulation, simTime]);
 
+  const hintKey = hintTarget?.key ?? null;
+  const isGhostPlaceHint = hintTarget?.kind === 'place';
+  const isDragging = Boolean(activeDrag);
+  const dragAccent = activeDrag ? getDragAccentColor(activeDrag.item) : '#00E5FF';
+  const dragFromKey = activeDrag?.fromCell
+    ? cellKey(activeDrag.fromCell.x, activeDrag.fromCell.y)
+    : null;
+  const showEmptySlots = interactive && (Boolean(selectedTrayItemId) || isDragging);
+
   return (
     <div
       className="relative w-full aspect-square select-none rounded-[26px] p-2.5 board-chassis"
       data-testid="laser-board"
       data-grid-size={size}
       data-solved={simulation?.solved ? 'true' : 'false'}
+      data-dragging={isDragging ? 'true' : 'false'}
     >
-      {/* Clean Minimalist Recessed Optical Bed */}
+      {/* Recessed Optical Bed */}
       <div
-        className="relative w-full h-full rounded-[18px] overflow-hidden border transition-colors duration-300"
+        ref={bedRef}
+        className="relative w-full h-full rounded-[18px] overflow-hidden border transition-all duration-300"
         style={{
           background:
             'radial-gradient(circle at 50% 48%, #121926 0%, #0B0F18 68%, #080B12 100%)',
-          borderColor: hasChargedAbsorber
-            ? 'rgba(255, 174, 43, 0.26)'
-            : hasAnyActiveBeam
-              ? 'rgba(0, 229, 255, 0.22)'
-              : 'rgba(130, 160, 210, 0.11)',
-          boxShadow: hasAnyActiveBeam
-            ? 'inset 0 0 42px rgba(0, 190, 255, 0.08)'
-            : 'inset 0 2px 18px rgba(0, 0, 0, 0.72)',
+          borderColor: victoryBurst
+            ? 'rgba(123, 246, 255, 0.55)'
+            : isDragging
+              ? `${dragAccent}66`
+              : hasChargedAbsorber
+                ? 'rgba(255, 174, 43, 0.26)'
+                : hasAnyActiveBeam
+                  ? 'rgba(0, 229, 255, 0.22)'
+                  : 'rgba(130, 160, 210, 0.11)',
+          boxShadow: victoryBurst
+            ? 'inset 0 0 64px rgba(0, 229, 255, 0.18), 0 0 36px rgba(0, 229, 255, 0.18)'
+            : isDragging
+              ? `inset 0 0 46px ${dragAccent}1A`
+              : hasAnyActiveBeam
+                ? 'inset 0 0 42px rgba(0, 190, 255, 0.08)'
+                : 'inset 0 2px 18px rgba(0, 0, 0, 0.72)',
         }}
       >
-        {/* Layer 1: Airy, Uncluttered Optical Table Grid */}
+        {/* Layer 1: Optical Table Lattice */}
         <svg
           viewBox={`0 0 ${size} ${size}`}
           className="absolute inset-0 w-full h-full pointer-events-none"
           shapeRendering="geometricPrecision"
           aria-hidden="true"
         >
-          {/* Delicate hairline lattice */}
           <g stroke="rgba(130, 160, 210, 0.075)" strokeWidth="0.012">
             {Array.from({ length: size - 1 }, (_, i) => (
               <React.Fragment key={`line-${i}`}>
@@ -109,7 +205,6 @@ export function BoardView({
             ))}
           </g>
 
-          {/* Subtle center dots where pieces float */}
           <g fill="rgba(155, 185, 230, 0.16)">
             {Array.from({ length: size }, (_, y) =>
               Array.from({ length: size }, (_, x) => (
@@ -117,57 +212,73 @@ export function BoardView({
               ))
             )}
           </g>
+
+          {/* Subtle ghost placement hint ring */}
+          {isGhostPlaceHint && hintKey && (() => {
+            const [hx, hy] = hintKey.split(',').map(Number);
+            if (Number.isNaN(hx) || Number.isNaN(hy)) return null;
+            return (
+              <g transform={`translate(${hx + 0.5}, ${hy + 0.5})`}>
+                <circle
+                  cx="0"
+                  cy="0"
+                  r="0.39"
+                  fill="rgba(0, 229, 255, 0.08)"
+                  stroke="#7DF6FF"
+                  strokeWidth="0.022"
+                  strokeDasharray="0.1 0.09"
+                  className="animate-slow-spin"
+                />
+                <circle
+                  cx="0"
+                  cy="0"
+                  r="0.24"
+                  fill="none"
+                  stroke="#00E5FF"
+                  strokeWidth="0.018"
+                  className="animate-emitter-beacon"
+                />
+              </g>
+            );
+          })()}
         </svg>
 
-        {/* Layer 2: Flowing Electric Plasma Beams & Live Mirror Reflections */}
+        {/* Layer 2: Flowing Multi-Color Plasma Canvas */}
         <LaserCanvas
           gridSize={size}
           simulation={simulation}
           simTime={simTime}
           mirrors={mirrors}
+          nearMiss={nearMiss}
+          victoryBurst={victoryBurst}
+          liveEditTick={liveEditTick}
         />
 
-        {/* Layer 3: Sculptural, Minimal, Non-Square Optical Pieces */}
+        {/* Layer 3: Sculptural Non-Square Optical Pieces */}
         <svg
           viewBox={`0 0 ${size} ${size}`}
           className="absolute inset-0 w-full h-full pointer-events-none"
           shapeRendering="geometricPrecision"
         >
           <defs>
-            {/* Smooth obsidian-titanium surface for minimal hardware */}
             <linearGradient id="orb-metal" x1="0" y1="0" x2="1" y2="1">
               <stop offset="0%" stopColor="#3B4963" />
               <stop offset="55%" stopColor="#1E2738" />
               <stop offset="100%" stopColor="#101622" />
             </linearGradient>
 
-            {/* Hexagonal deflector monolith gradient */}
             <linearGradient id="hex-top" x1="0" y1="0" x2="1" y2="1">
               <stop offset="0%" stopColor="#2F3A4F" />
               <stop offset="50%" stopColor="#1C2433" />
               <stop offset="100%" stopColor="#10151F" />
             </linearGradient>
 
-            {/* Reflective optical glass mirror bar */}
             <linearGradient id="mirror-clean" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor="#FFFFFF" />
               <stop offset="48%" stopColor="#CFE4FA" />
               <stop offset="100%" stopColor="#8AAAD1" />
             </linearGradient>
 
-            {/* Charged mirror tints */}
-            <linearGradient id="mirror-reflect-cyan" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#FFFFFF" />
-              <stop offset="45%" stopColor="#8CF6FF" />
-              <stop offset="100%" stopColor="#00C4E8" />
-            </linearGradient>
-            <linearGradient id="mirror-reflect-amber" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#FFFFFF" />
-              <stop offset="45%" stopColor="#FFE18C" />
-              <stop offset="100%" stopColor="#FF9E1B" />
-            </linearGradient>
-
-            {/* Absorber fusion orb core */}
             <radialGradient id="abs-core-off" cx="38%" cy="35%" r="65%">
               <stop offset="0%" stopColor="#465878" />
               <stop offset="100%" stopColor="#141B29" />
@@ -177,52 +288,41 @@ export function BoardView({
               <stop offset="42%" stopColor="#FFD86B" />
               <stop offset="100%" stopColor="#FF7A00" />
             </radialGradient>
-
-            {/* Crystal prism target facets */}
-            <linearGradient id="prism-off-light" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#E1EEFF" stopOpacity="0.62" />
-              <stop offset="100%" stopColor="#5D7499" stopOpacity="0.35" />
-            </linearGradient>
-            <linearGradient id="prism-off-dark" x1="1" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#8DA8CC" stopOpacity="0.32" />
-              <stop offset="100%" stopColor="#1E2B42" stopOpacity="0.62" />
-            </linearGradient>
-            <linearGradient id="prism-on-light" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#FFFFFF" />
-              <stop offset="52%" stopColor="#72F5FF" />
-              <stop offset="100%" stopColor="#3B82F6" />
-            </linearGradient>
-            <linearGradient id="prism-on-dark" x1="1" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#E3FCFF" />
-              <stop offset="52%" stopColor="#00E5FF" />
-              <stop offset="100%" stopColor="#818CF8" />
-            </linearGradient>
-
-            {/* Emitter plasma core */}
-            <radialGradient id="emit-orb" cx="40%" cy="40%" r="60%">
-              <stop offset="0%" stopColor="#FFFFFF" />
-              <stop offset="45%" stopColor="#00E5FF" />
-              <stop offset="100%" stopColor="#0055AA" />
-            </radialGradient>
+            {(Object.keys(BEAM_PALETTES) as Array<keyof typeof BEAM_PALETTES>).map((col) => {
+              const p = BEAM_PALETTES[col];
+              return (
+                <React.Fragment key={`emit-defs-${col}`}>
+                  <radialGradient id={`emit-halo-${col}`} cx="50%" cy="50%" r="50%">
+                    <stop offset="0%" stopColor={p.hex} stopOpacity="0.46" />
+                    <stop offset="48%" stopColor={p.hex} stopOpacity="0.14" />
+                    <stop offset="100%" stopColor={p.hex} stopOpacity="0" />
+                  </radialGradient>
+                  <linearGradient id={`emit-aim-${col}`} x1="0" y1="0" x2="1" y2="0">
+                    <stop offset="0%" stopColor={p.brightHex} stopOpacity="0.58" />
+                    <stop offset="55%" stopColor={p.hex} stopOpacity="0.14" />
+                    <stop offset="100%" stopColor={p.hex} stopOpacity="0" />
+                  </linearGradient>
+                </React.Fragment>
+              );
+            })}
           </defs>
 
-          {level.cells.map((cell) => {
+          {effectiveLevel.cells.map((cell) => {
             const cx = cell.x + 0.5;
             const cy = cell.y + 0.5;
             const k = cellKey(cell.x, cell.y);
+            const isPlacedByPlayer = Boolean(placed[k]);
 
             /* ==================== HEXAGONAL DEFLECTOR PYLON (OBSTACLE) ==================== */
             if (cell.kind === 'obstacle') {
               return (
                 <g key={k} transform={`translate(${cx}, ${cy})`}>
-                  {/* Soft ambient drop shadow */}
                   <polygon
                     points="0,-0.33 0.29,-0.165 0.29,0.165 0,0.33 -0.29,0.165 -0.29,-0.165"
                     transform="translate(0, 0.035)"
                     fill="#000000"
                     fillOpacity="0.52"
                   />
-                  {/* Sleek solid hexagonal monolith */}
                   <polygon
                     points="0,-0.33 0.29,-0.165 0.29,0.165 0,0.33 -0.29,0.165 -0.29,-0.165"
                     fill="url(#hex-top)"
@@ -230,7 +330,6 @@ export function BoardView({
                     strokeWidth="0.02"
                     strokeLinejoin="round"
                   />
-                  {/* Minimal inner facet crown */}
                   <polygon
                     points="0,-0.2 0.175,-0.1 0.175,0.1 0,0.2 -0.175,0.1 -0.175,-0.1"
                     fill="#10151F"
@@ -242,58 +341,113 @@ export function BoardView({
               );
             }
 
-            /* ==================== TAPERED CYLINDRICAL EMITTER ==================== */
+            /* ==================== TAPERED CYLINDRICAL EMITTER (COLORED & ALWAYS GLOWING) ==================== */
             if (cell.kind === 'emitter') {
               const rot = EMITTER_ANGLE[cell.dir];
               const firing = Boolean(simulation && simTime > 0);
+              const eColor = cell.color ?? 'white';
+              const pal = BEAM_PALETTES[eColor];
+
               return (
                 <g key={k} transform={`translate(${cx}, ${cy}) rotate(${rot})`}>
-                  {/* Soft ground shadow */}
+                  {/* Ambient radial glow */}
+                  <circle
+                    cx="-0.02"
+                    cy="0"
+                    r={firing ? 0.6 : 0.54}
+                    fill={`url(#emit-halo-${eColor})`}
+                    className="animate-energy-breath"
+                  />
+                  {!firing && (
+                    <circle
+                      cx="-0.06"
+                      cy="0"
+                      r="0.27"
+                      fill="none"
+                      stroke={pal.hex}
+                      strokeWidth="0.018"
+                      className="animate-emitter-beacon"
+                    />
+                  )}
+                  {!firing && (
+                    <>
+                      <polygon
+                        points="0.33,-0.08 0.62,-0.16 0.62,0.16 0.33,0.08"
+                        fill={`url(#emit-aim-${eColor})`}
+                      />
+                      <polyline
+                        points="0.44,-0.055 0.505,0 0.44,0.055"
+                        fill="none"
+                        stroke={pal.brightHex}
+                        strokeWidth="0.018"
+                        strokeOpacity="0.86"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </>
+                  )}
                   <circle cx="-0.04" cy="0.035" r="0.27" fill="#000000" fillOpacity="0.52" />
-                  {/* Tapered emission barrel cone */}
                   <path
                     d="M -0.02 -0.22 L 0.34 -0.11 L 0.34 0.11 L -0.02 0.22 Z"
                     fill="url(#orb-metal)"
-                    stroke={firing ? '#4BEBFF' : '#4C5E7D'}
-                    strokeWidth="0.02"
+                    stroke={pal.strokeHex}
+                    strokeOpacity={firing ? 1 : 0.8}
+                    strokeWidth="0.021"
                     strokeLinejoin="round"
                   />
-                  {/* Sleek circular generator hub */}
                   <circle
                     cx="-0.06"
                     cy="0"
                     r="0.26"
                     fill="url(#orb-metal)"
-                    stroke={firing ? '#00E5FF' : '#586B8C'}
-                    strokeWidth={firing ? 0.025 : 0.02}
+                    stroke={pal.hex}
+                    strokeOpacity={firing ? 1 : 0.9}
+                    strokeWidth={firing ? 0.026 : 0.024}
                   />
-                  {/* Inner plasma chamber iris */}
-                  <circle cx="-0.06" cy="0" r="0.14" fill="#0B111C" stroke="#2D3D59" strokeWidth="0.014" />
                   <circle
                     cx="-0.06"
                     cy="0"
-                    r={firing ? 0.095 : 0.072}
-                    fill="url(#emit-orb)"
-                    opacity={firing ? 1 : 0.78}
+                    r="0.145"
+                    fill="#071522"
+                    stroke={pal.hex}
+                    strokeOpacity={firing ? 0.72 : 0.45}
+                    strokeWidth="0.014"
                   />
-                  {/* Glowing emitter lens tip */}
+                  <circle
+                    cx="-0.06"
+                    cy="0"
+                    r={firing ? 0.102 : 0.088}
+                    fill={pal.hex}
+                    className="animate-energy-breath"
+                  />
+                  <circle
+                    cx="-0.06"
+                    cy="0"
+                    r={firing ? 0.048 : 0.04}
+                    fill="#FFFFFF"
+                  />
                   <ellipse
                     cx="0.34"
                     cy="0"
-                    rx={firing ? 0.055 : 0.032}
-                    ry={firing ? 0.105 : 0.075}
-                    fill={firing ? '#FFFFFF' : '#00E5FF'}
-                    opacity={firing ? 1 : 0.85}
+                    rx={firing ? 0.056 : 0.042}
+                    ry={firing ? 0.105 : 0.088}
+                    fill={firing ? '#FFFFFF' : pal.brightHex}
                   />
                 </g>
               );
             }
 
-            /* ==================== FLOATING CRYSTAL PRISM (TARGET) ==================== */
+            /* ==================== COLOR-MATCHED CRYSTAL PRISM (TARGET) ==================== */
             if (cell.kind === 'target') {
               const hitTime = simulation?.targetHitTimes[k];
               const isLit = hitTime !== undefined && simTime >= hitTime;
+              const isWrongColor = Boolean(
+                simulation?.wrongColorTargets.includes(k) && !isLit && simTime > 0
+              );
               const pulseActive = isLit && hitTime !== undefined && simTime <= hitTime + 0.72;
+              const reqColor = cell.requiredColor ?? 'white';
+              const pal = BEAM_PALETTES[reqColor];
+              const hasColorReq = reqColor !== 'white';
 
               return (
                 <g key={k} transform={`translate(${cx}, ${cy})`}>
@@ -301,56 +455,235 @@ export function BoardView({
                     <polygon
                       points="0,-0.32 0.32,0 0,0.32 -0.32,0"
                       fill="none"
-                      stroke="#7BF3FF"
+                      stroke={pal.brightHex}
                       strokeWidth="0.03"
                       className="animate-pulse-ring"
                     />
                   )}
-                  {/* Delicate hairline circular halo arc */}
                   <circle
                     cx="0"
                     cy="0"
                     r="0.34"
                     fill="none"
-                    stroke={isLit ? '#6DF0FF' : 'rgba(130, 160, 210, 0.24)'}
-                    strokeWidth={isLit ? 0.022 : 0.014}
-                    strokeDasharray="0.28 0.255"
+                    stroke={
+                      isWrongColor
+                        ? '#FF6B8A'
+                        : isLit
+                          ? pal.hex
+                          : hasColorReq
+                            ? pal.hex
+                            : 'rgba(130, 160, 210, 0.24)'
+                    }
+                    strokeOpacity={isLit ? 1 : hasColorReq ? 0.65 : 1}
+                    strokeWidth={isLit ? 0.024 : hasColorReq ? 0.02 : 0.014}
+                    strokeDasharray={hasColorReq ? '0.24 0.1' : '0.28 0.255'}
                     className={isLit ? 'animate-slow-spin' : ''}
                   />
-                  {/* Floating faceted crystal diamond */}
                   <g className={isLit ? 'animate-energy-breath' : ''}>
-                    <polygon points="0,-0.26 0.23,0 0,0" fill={isLit ? 'url(#prism-on-light)' : 'url(#prism-off-light)'} />
-                    <polygon points="0,-0.26 -0.23,0 0,0" fill={isLit ? 'url(#prism-on-dark)' : 'url(#prism-off-dark)'} />
-                    <polygon points="0,0.26 0.23,0 0,0" fill={isLit ? 'url(#prism-on-dark)' : 'url(#prism-off-dark)'} />
-                    <polygon points="0,0.26 -0.23,0 0,0" fill={isLit ? 'url(#prism-on-light)' : 'url(#prism-off-light)'} />
+                    <polygon
+                      points="0,-0.26 0.23,0 0,0"
+                      fill={isLit ? pal.brightHex : hasColorReq ? pal.hex : '#C9DCF5'}
+                      fillOpacity={isLit ? 0.95 : hasColorReq ? 0.34 : 0.28}
+                    />
+                    <polygon
+                      points="0,-0.26 -0.23,0 0,0"
+                      fill={isLit ? pal.hex : hasColorReq ? pal.hex : '#7892B8'}
+                      fillOpacity={isLit ? 0.85 : hasColorReq ? 0.2 : 0.24}
+                    />
+                    <polygon
+                      points="0,0.26 0.23,0 0,0"
+                      fill={isLit ? pal.hex : hasColorReq ? pal.hex : '#647DA3'}
+                      fillOpacity={isLit ? 0.88 : hasColorReq ? 0.22 : 0.2}
+                    />
+                    <polygon
+                      points="0,0.26 -0.23,0 0,0"
+                      fill={isLit ? pal.brightHex : hasColorReq ? pal.hex : '#A4C0E6'}
+                      fillOpacity={isLit ? 0.92 : hasColorReq ? 0.3 : 0.25}
+                    />
                     <polygon
                       points="0,-0.26 0.23,0 0,0.26 -0.23,0"
                       fill="none"
-                      stroke={isLit ? '#FFFFFF' : '#C9DCF5'}
-                      strokeOpacity={isLit ? 1 : 0.8}
-                      strokeWidth={isLit ? 0.024 : 0.016}
+                      stroke={isLit ? '#FFFFFF' : hasColorReq ? pal.brightHex : '#C9DCF5'}
+                      strokeOpacity={isLit ? 1 : 0.85}
+                      strokeWidth={isLit ? 0.025 : 0.017}
                       strokeLinejoin="round"
                     />
-                    {/* Pure inner heart */}
                     <circle
                       cx="0"
                       cy="0"
-                      r={isLit ? 0.068 : 0.036}
-                      fill="#FFFFFF"
-                      fillOpacity={isLit ? 1 : 0.65}
+                      r={isLit ? 0.068 : hasColorReq ? 0.048 : 0.036}
+                      fill={isLit ? '#FFFFFF' : hasColorReq ? pal.hex : '#FFFFFF'}
+                      fillOpacity={isLit ? 1 : 0.82}
                     />
                   </g>
                 </g>
               );
             }
 
-            /* ==================== CIRCULAR ORBITAL FUSION ABSORBER ==================== */
+            /* ==================== CHANGEABLE / FIXED COLOR FILTER LENS ==================== */
+            if (cell.kind === 'filter') {
+              const activeCol = filters[k] ?? cell.initialColor;
+              const pal = BEAM_PALETTES[activeCol];
+              const isHinted = hintTarget?.kind === 'filter' && hintKey === k;
+              const isFixed = Boolean(cell.fixed);
+              const isLifted = dragFromKey === k;
+              const justDroppedSvg = recentDrop?.key === k;
+
+              return (
+                <g
+                  key={justDroppedSvg ? `${k}-${recentDrop!.tick}` : k}
+                  transform={`translate(${cx}, ${cy})`}
+                  style={{ opacity: isLifted ? 0.22 : 1, transition: 'opacity 140ms ease' }}
+                >
+                  <g className={justDroppedSvg ? 'animate-piece-drop' : undefined}>
+                  {isHinted && (
+                    <circle
+                      cx="0"
+                      cy="0"
+                      r="0.41"
+                      fill="none"
+                      stroke={pal.brightHex}
+                      strokeWidth="0.022"
+                      strokeDasharray="0.1 0.09"
+                      className="animate-slow-spin"
+                    />
+                  )}
+                  {isPlacedByPlayer && (
+                    <circle
+                      cx="0"
+                      cy="0"
+                      r="0.36"
+                      fill="none"
+                      stroke="rgba(125, 246, 255, 0.38)"
+                      strokeWidth="0.014"
+                      strokeDasharray="0.08 0.08"
+                    />
+                  )}
+                  {/* Ambient tinted lens halo */}
+                  <circle cx="0" cy="0" r="0.34" fill={pal.hex} opacity="0.15" />
+                  {/* Optical glass disc */}
+                  <circle
+                    cx="0"
+                    cy="0"
+                    r="0.24"
+                    fill={pal.hex}
+                    fillOpacity="0.26"
+                    stroke={pal.brightHex}
+                    strokeWidth={isFixed ? 0.024 : 0.02}
+                  />
+                  {/* Diagonal glass sheen highlight */}
+                  <line
+                    x1="-0.11"
+                    y1="-0.11"
+                    x2="0.11"
+                    y2="0.11"
+                    stroke="#FFFFFF"
+                    strokeOpacity="0.52"
+                    strokeWidth="0.022"
+                    strokeLinecap="round"
+                  />
+                  {/* Inner colored lens heart */}
+                  <circle cx="0" cy="0" r="0.085" fill={pal.hex} stroke="#FFFFFF" strokeWidth="0.015" />
+                  {/* Small R/B/Y cycle indicator dots (or tiny anchor pins if fixed) */}
+                  {isFixed ? (
+                    <>
+                      <circle cx="-0.24" cy="0" r="0.036" fill="#232D40" stroke={pal.brightHex} strokeWidth="0.012" />
+                      <circle cx="0.24" cy="0" r="0.036" fill="#232D40" stroke={pal.brightHex} strokeWidth="0.012" />
+                    </>
+                  ) : (
+                    <g transform="translate(0, 0.31)">
+                      {(['red', 'blue', 'yellow'] as const).map((dotCol, di) => (
+                        <circle
+                          key={dotCol}
+                          cx={(di - 1) * 0.09}
+                          cy="0"
+                          r={dotCol === activeCol ? 0.028 : 0.018}
+                          fill={BEAM_PALETTES[dotCol].hex}
+                          opacity={dotCol === activeCol ? 1 : 0.45}
+                        />
+                      ))}
+                    </g>
+                  )}
+                  </g>
+                </g>
+              );
+            }
+
+            /* ==================== PAIRED WORMHOLE PORTAL ==================== */
+            if (cell.kind === 'portal') {
+              const pPal = getPortalPalette(cell.pairId);
+              const triggerTime = simulation?.portalTriggerTimes[k];
+              const isTriggered = triggerTime !== undefined && simTime >= triggerTime;
+              const isLifted = dragFromKey === k;
+              const justDroppedSvg = recentDrop?.key === k;
+
+              return (
+                <g
+                  key={justDroppedSvg ? `${k}-${recentDrop!.tick}` : k}
+                  transform={`translate(${cx}, ${cy})`}
+                  style={{ opacity: isLifted ? 0.22 : 1, transition: 'opacity 140ms ease' }}
+                >
+                  <g className={justDroppedSvg ? 'animate-piece-drop' : undefined}>
+                  <circle
+                    cx="0"
+                    cy="0"
+                    r="0.39"
+                    fill={pPal.main}
+                    opacity={isTriggered ? 0.28 : 0.14}
+                  />
+                  <circle
+                    cx="0"
+                    cy="0"
+                    r="0.31"
+                    fill="none"
+                    stroke={pPal.main}
+                    strokeWidth="0.026"
+                    strokeDasharray="0.16 0.12"
+                    className="animate-slow-spin"
+                  />
+                  <circle
+                    cx="0"
+                    cy="0"
+                    r="0.22"
+                    fill="#090D16"
+                    stroke={pPal.soft}
+                    strokeWidth="0.02"
+                  />
+                  <circle
+                    cx="0"
+                    cy="0"
+                    r={isTriggered ? 0.12 : 0.09}
+                    fill={pPal.main}
+                    opacity={isTriggered ? 0.92 : 0.65}
+                  />
+                  <text
+                    x="0"
+                    y="0.036"
+                    textAnchor="middle"
+                    fontSize="0.13"
+                    fontWeight="700"
+                    fill="#FFFFFF"
+                    opacity="0.95"
+                  >
+                    {cell.pairId}
+                  </text>
+                  </g>
+                </g>
+              );
+            }
+
+            /* ==================== ORBITAL ABSORBER / OVERCHARGED ABSORBER ==================== */
             if (cell.kind === 'absorber') {
+              const requiredHits = cell.requiredHits ?? 1;
+              const hitCount = simTime > 0 ? simulation?.absorberHitCounts[k] ?? 0 : 0;
               const hitTime = simulation?.absorberHitTimes[k];
               const fireTime = simulation?.absorberFireTimes[k];
               let charge = 0;
               if (hitTime !== undefined && simTime >= hitTime) {
-                charge = clamp01((simTime - hitTime) / ABSORBER_CHARGE_DURATION);
+                charge =
+                  requiredHits > 1
+                    ? Math.min(1, hitCount / requiredHits)
+                    : clamp01((simTime - hitTime) / ABSORBER_CHARGE_DURATION);
               }
               const isCharged = fireTime !== undefined && simTime >= fireTime;
               const justFired = isCharged && fireTime !== undefined && simTime <= fireTime + 0.65;
@@ -358,8 +691,43 @@ export function BoardView({
               const circ = 2 * Math.PI * ringR;
               const dashOffset = circ * (1 - charge);
 
+              const isUnchargedFocus =
+                (nearMiss?.kind === 'uncharged-absorber' || nearMiss?.kind === 'overcharge-partial') &&
+                nearMiss.focusPoint?.x === cell.x &&
+                nearMiss.focusPoint?.y === cell.y;
+              const isLifted = dragFromKey === k;
+              const justDroppedSvg = recentDrop?.key === k;
+
               return (
-                <g key={k} transform={`translate(${cx}, ${cy})`}>
+                <g
+                  key={justDroppedSvg ? `${k}-${recentDrop!.tick}` : k}
+                  transform={`translate(${cx}, ${cy})`}
+                  style={{ opacity: isLifted ? 0.22 : 1, transition: 'opacity 140ms ease' }}
+                >
+                  <g className={justDroppedSvg ? 'animate-piece-drop' : undefined}>
+                  {isPlacedByPlayer && (
+                    <circle
+                      cx="0"
+                      cy="0"
+                      r="0.39"
+                      fill="none"
+                      stroke="rgba(125, 246, 255, 0.36)"
+                      strokeWidth="0.014"
+                      strokeDasharray="0.08 0.08"
+                    />
+                  )}
+                  {isUnchargedFocus && !isCharged && (
+                    <circle
+                      cx="0"
+                      cy="0"
+                      r="0.41"
+                      fill="none"
+                      stroke="#FFAE2B"
+                      strokeWidth="0.022"
+                      strokeDasharray="0.14 0.12"
+                      className="animate-emitter-beacon"
+                    />
+                  )}
                   {justFired && (
                     <circle
                       cx="0"
@@ -371,18 +739,15 @@ export function BoardView({
                       className="animate-pulse-ring"
                     />
                   )}
-                  {/* Shadow */}
                   <circle cx="0" cy="0.035" r="0.295" fill="#000000" fillOpacity="0.52" />
-                  {/* Sleek dark circular containment ring */}
                   <circle
                     cx="0"
                     cy="0"
                     r="0.29"
                     fill={isCharged ? '#291E0D' : '#121824'}
-                    stroke={isCharged ? '#FFAE2B' : '#35435C'}
+                    stroke={isCharged ? '#FFAE2B' : requiredHits > 1 ? '#58719C' : '#35435C'}
                     strokeWidth="0.022"
                   />
-                  {/* Smooth continuous circular charge gauge */}
                   <circle
                     cx="0"
                     cy="0"
@@ -405,7 +770,6 @@ export function BoardView({
                       transform="rotate(-90)"
                     />
                   )}
-                  {/* Central floating fusion orb */}
                   <circle
                     cx="0"
                     cy="0"
@@ -420,7 +784,25 @@ export function BoardView({
                     r={isCharged ? 0.068 : 0.04}
                     fill={isCharged ? '#FFFFFF' : charge > 0 ? '#FFD166' : '#7388AB'}
                   />
-                  {/* Minimal floating directional emitter chevrons orbiting outside the ring */}
+                  {/* Overcharged socket pips showing how many separate beams are required */}
+                  {requiredHits > 1 &&
+                    Array.from({ length: requiredHits }, (_, pi) => {
+                      const angle = -Math.PI / 2 + (pi * 2 * Math.PI) / requiredHits;
+                      const px = Math.cos(angle) * 0.21;
+                      const py = Math.sin(angle) * 0.21;
+                      const filled = pi < hitCount;
+                      return (
+                        <circle
+                          key={pi}
+                          cx={px}
+                          cy={py}
+                          r="0.036"
+                          fill={filled ? '#FFD86B' : '#0B1018'}
+                          stroke={filled ? '#FFFFFF' : '#FFAE2B'}
+                          strokeWidth="0.013"
+                        />
+                      );
+                    })}
                   {cell.emitDirs.map((dir) => (
                     <g key={dir} transform={`rotate(${EMITTER_ANGLE[dir]})`}>
                       <polygon
@@ -433,6 +815,102 @@ export function BoardView({
                       />
                     </g>
                   ))}
+                  </g>
+                </g>
+              );
+            }
+
+            /* ==================== COLOR COMBINER PRISM (RYB MIXER) ==================== */
+            if (cell.kind === 'combiner') {
+              const inCols = simTime > 0 ? simulation?.combinerInputColors[k] ?? [] : [];
+              const outCol = simulation?.combinerOutputColor[k];
+              const fireTime = simulation?.combinerFireTimes[k];
+              const isCharged = fireTime !== undefined && simTime >= fireTime && Boolean(outCol);
+              const outPal = outCol ? BEAM_PALETTES[outCol] : null;
+              const isFocus =
+                nearMiss?.kind === 'combiner-partial' &&
+                nearMiss.focusPoint?.x === cell.x &&
+                nearMiss.focusPoint?.y === cell.y;
+              const isLifted = dragFromKey === k;
+              const justDroppedSvg = recentDrop?.key === k;
+
+              return (
+                <g
+                  key={justDroppedSvg ? `${k}-${recentDrop!.tick}` : k}
+                  transform={`translate(${cx}, ${cy})`}
+                  style={{ opacity: isLifted ? 0.22 : 1, transition: 'opacity 140ms ease' }}
+                >
+                  <g className={justDroppedSvg ? 'animate-piece-drop' : undefined}>
+                  {isPlacedByPlayer && (
+                    <circle
+                      cx="0"
+                      cy="0"
+                      r="0.39"
+                      fill="none"
+                      stroke="rgba(125, 246, 255, 0.36)"
+                      strokeWidth="0.014"
+                      strokeDasharray="0.08 0.08"
+                    />
+                  )}
+                  {isFocus && !isCharged && (
+                    <circle
+                      cx="0"
+                      cy="0"
+                      r="0.41"
+                      fill="none"
+                      stroke="#C084FC"
+                      strokeWidth="0.022"
+                      strokeDasharray="0.12 0.1"
+                      className="animate-emitter-beacon"
+                    />
+                  )}
+                  {/* Chamfered octagonal prism body */}
+                  <polygon
+                    points="-0.12,-0.28 0.12,-0.28 0.28,-0.12 0.28,0.12 0.12,0.28 -0.12,0.28 -0.28,0.12 -0.28,-0.12"
+                    fill={isCharged && outPal ? outPal.hex : '#131A26'}
+                    fillOpacity={isCharged ? 0.28 : 1}
+                    stroke={isCharged && outPal ? outPal.brightHex : '#7C8FB3'}
+                    strokeWidth="0.024"
+                    strokeLinejoin="round"
+                  />
+                  {/* Central mixed output orb */}
+                  <circle
+                    cx="0"
+                    cy="0"
+                    r={isCharged ? 0.125 : 0.088}
+                    fill={isCharged && outPal ? outPal.hex : '#1E293B'}
+                    stroke={isCharged ? '#FFFFFF' : '#64748B'}
+                    strokeWidth="0.018"
+                  />
+                  {isCharged && <circle cx="0" cy="0" r="0.048" fill="#FFFFFF" />}
+                  {/* Two blending input dots */}
+                  {[0, 1].map((di) => {
+                    const col = inCols[di];
+                    const dotFill = col ? BEAM_PALETTES[col].hex : '#0B0F18';
+                    return (
+                      <circle
+                        key={di}
+                        cx={di === 0 ? -0.165 : 0.165}
+                        cy="-0.165"
+                        r="0.04"
+                        fill={dotFill}
+                        stroke={col ? '#FFFFFF' : '#64748B'}
+                        strokeWidth="0.012"
+                      />
+                    );
+                  })}
+                  {cell.emitDirs.map((dir) => (
+                    <g key={dir} transform={`rotate(${EMITTER_ANGLE[dir]})`}>
+                      <polygon
+                        points="0.32,-0.07 0.42,0 0.32,0.07"
+                        fill={isCharged && outPal ? outPal.brightHex : '#C4B5FD'}
+                        stroke={isCharged ? '#FFFFFF' : 'none'}
+                        strokeWidth="0.012"
+                        strokeLinejoin="round"
+                      />
+                    </g>
+                  ))}
+                  </g>
                 </g>
               );
             }
@@ -441,49 +919,94 @@ export function BoardView({
             if (cell.kind === 'mirror') {
               const orientation = mirrors[k] ?? cell.initial;
               const angle = orientation === '/' ? -45 : 45;
+              const indicatorAngle = orientation === '/' ? 0 : 90;
               const isFixed = Boolean(cell.fixed);
               const glow = mirrorGlowMap[k];
-              const mirrorFill = glow?.amber
-                ? 'url(#mirror-reflect-amber)'
-                : glow?.cyan
-                  ? 'url(#mirror-reflect-cyan)'
-                  : 'url(#mirror-clean)';
-              const mirrorStroke = glow?.amber
-                ? '#FFF2C2'
-                : glow?.cyan
-                  ? '#D8FBFF'
-                  : '#FFFFFF';
-              const indicatorStroke = glow?.amber
-                ? '#FFD86B'
-                : glow?.cyan
-                  ? '#6DF0FF'
-                  : 'rgba(170, 200, 240, 0.55)';
+              const mirrorFill = glow ? glow.colorHex : 'url(#mirror-clean)';
+              const idleGuideStroke = 'rgba(170, 200, 240, 0.42)';
+              const isHinted = hintTarget?.kind === 'mirror' && hintKey === k;
+              const isLifted = dragFromKey === k;
+              const justDroppedSvg = recentDrop?.key === k;
 
               return (
-                <g key={k} transform={`translate(${cx}, ${cy})`}>
+                <g
+                  key={justDroppedSvg ? `${k}-${recentDrop!.tick}` : k}
+                  transform={`translate(${cx}, ${cy})`}
+                  style={{ opacity: isLifted ? 0.22 : 1, transition: 'opacity 140ms ease' }}
+                >
+                  <g className={justDroppedSvg ? 'animate-piece-drop' : undefined}>
+                  {isHinted && (
+                    <>
+                      <circle
+                        cx="0"
+                        cy="0"
+                        r="0.43"
+                        fill="rgba(0, 229, 255, 0.08)"
+                        stroke="#7DF6FF"
+                        strokeWidth="0.022"
+                        strokeDasharray="0.12 0.1"
+                        className="animate-slow-spin"
+                      />
+                      <circle
+                        cx="0"
+                        cy="0"
+                        r="0.39"
+                        fill="none"
+                        stroke="#00E5FF"
+                        strokeWidth="0.018"
+                        className="animate-emitter-beacon"
+                      />
+                    </>
+                  )}
+                  {isPlacedByPlayer && (
+                    <circle
+                      cx="0"
+                      cy="0"
+                      r="0.38"
+                      fill="none"
+                      stroke="rgba(125, 246, 255, 0.42)"
+                      strokeWidth="0.015"
+                      strokeDasharray="0.08 0.075"
+                    />
+                  )}
+                  {!glow && (
+                    <g
+                      style={{
+                        transform: `rotate(${indicatorAngle}deg)`,
+                        transformOrigin: '0px 0px',
+                        transformBox: 'view-box',
+                        transition: 'transform 190ms cubic-bezier(0.22, 1.28, 0.36, 1)',
+                      }}
+                    >
+                      <g stroke={idleGuideStroke} strokeWidth="0.015" fill="none" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M -0.275 -0.175 L -0.175 -0.175 L -0.175 -0.275" />
+                        <polyline points="-0.24 -0.205 -0.275 -0.175 -0.24 -0.145" />
+                        <polyline points="-0.205 -0.24 -0.175 -0.275 -0.145 -0.24" />
+                      </g>
+                      <g stroke={idleGuideStroke} strokeWidth="0.015" fill="none" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M 0.275 0.175 L 0.175 0.175 L 0.175 0.275" />
+                        <polyline points="0.24 0.205 0.275 0.175 0.24 0.145" />
+                        <polyline points="0.205 0.24 0.175 0.275 0.145 0.24" />
+                      </g>
+                    </g>
+                  )}
+
+                  {glow?.outDirs.map(({ dir, colorHex }) => (
+                    <g key={`${dir}-${colorHex}`} transform={`rotate(${EMITTER_ANGLE[dir]})`}>
+                      <polyline
+                        points="0.27,-0.07 0.36,0 0.27,0.07"
+                        fill="none"
+                        stroke={colorHex}
+                        strokeWidth="0.024"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </g>
+                  ))}
+
                   {isFixed ? (
-                    /* Fixed mirror: slender blade anchored by two minimal end pins (no square plate!) */
                     <g transform={`rotate(${angle})`}>
-                      {/* Subtle perpendicular reflection direction indicators */}
-                      <polyline
-                        points="-0.048,-0.125 0,-0.17 0.048,-0.125"
-                        fill="none"
-                        stroke={indicatorStroke}
-                        strokeWidth="0.017"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-                      <polyline
-                        points="-0.048,0.125 0,0.17 0.048,0.125"
-                        fill="none"
-                        stroke={indicatorStroke}
-                        strokeWidth="0.017"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-                      {/* Subtle grounding shadow */}
                       <line x1="-0.31" y1="0.03" x2="0.31" y2="0.03" stroke="#000000" strokeOpacity="0.5" strokeWidth="0.09" strokeLinecap="round" />
-                      {/* Slender brushed backing */}
                       <rect
                         x="-0.33"
                         y="-0.044"
@@ -491,40 +1014,25 @@ export function BoardView({
                         height="0.088"
                         rx="0.044"
                         fill="#171E2B"
-                        stroke={glow ? mirrorStroke : '#4F6282'}
+                        stroke={glow ? '#FFFFFF' : '#4F6282'}
                         strokeWidth="0.014"
                       />
-                      {/* Reflective crystal glass edge */}
-                      <rect
-                        x="-0.3"
-                        y="-0.025"
-                        width="0.6"
-                        height="0.05"
-                        rx="0.025"
-                        fill={mirrorFill}
-                      />
-                      {/* Twin minimalist anchor end-pins marking fixed mount */}
+                      <rect x="-0.3" y="-0.025" width="0.6" height="0.05" rx="0.025" fill={mirrorFill} />
                       <circle cx="-0.33" cy="0" r="0.052" fill="#232D40" stroke="#7A8FB3" strokeWidth="0.016" />
                       <circle cx="-0.33" cy="0" r="0.018" fill="#B5C7E3" />
                       <circle cx="0.33" cy="0" r="0.052" fill="#232D40" stroke="#7A8FB3" strokeWidth="0.016" />
                       <circle cx="0.33" cy="0" r="0.018" fill="#B5C7E3" />
                     </g>
                   ) : (
-                    /* Rotatable mirror: razor-clean floating glass blade over delicate hairline ring */
                     <>
                       <circle
                         cx="0"
                         cy="0"
-                        r="0.32"
+                        r="0.34"
                         fill="none"
-                        stroke={
-                          glow?.amber
-                            ? 'rgba(255, 190, 60, 0.42)'
-                            : glow?.cyan
-                              ? 'rgba(0, 229, 255, 0.42)'
-                              : 'rgba(135, 165, 215, 0.2)'
-                        }
-                        strokeWidth="0.014"
+                        stroke={glow ? glow.colorHex : 'rgba(135, 165, 215, 0.16)'}
+                        strokeOpacity={glow ? 0.5 : 1}
+                        strokeWidth="0.013"
                       />
                       <g
                         style={{
@@ -534,64 +1042,44 @@ export function BoardView({
                           transition: 'transform 190ms cubic-bezier(0.22, 1.28, 0.36, 1)',
                         }}
                       >
-                        {/* Minimal dual-face reflection direction indicators */}
-                        <polyline
-                          points="-0.05,-0.135 0,-0.185 0.05,-0.135"
-                          fill="none"
-                          stroke={indicatorStroke}
-                          strokeWidth="0.018"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                        <polyline
-                          points="-0.05,0.135 0,0.185 0.05,0.135"
-                          fill="none"
-                          stroke={indicatorStroke}
-                          strokeWidth="0.018"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                        {/* Ground shadow */}
                         <rect
-                          x="-0.33"
+                          x="-0.32"
                           y="-0.02"
-                          width="0.66"
+                          width="0.64"
                           height="0.09"
                           rx="0.045"
                           fill="#000000"
                           fillOpacity="0.45"
                         />
-                        {/* Ultra-clean beveled mirror blade */}
                         <rect
-                          x="-0.33"
-                          y="-0.048"
-                          width="0.66"
-                          height="0.096"
-                          rx="0.048"
+                          x="-0.32"
+                          y="-0.046"
+                          width="0.64"
+                          height="0.092"
+                          rx="0.046"
                           fill={mirrorFill}
                           stroke={glow ? '#FFFFFF' : 'rgba(255, 255, 255, 0.6)'}
                           strokeWidth={glow ? 0.018 : 0.012}
                         />
-                        {/* Pure mirror specular reflection line */}
                         <line
-                          x1="-0.27"
+                          x1="-0.26"
                           y1="-0.01"
-                          x2="0.27"
+                          x2="0.26"
                           y2="-0.01"
                           stroke="#FFFFFF"
                           strokeWidth="0.022"
                           strokeLinecap="round"
                         />
-                        {/* Subtle recessed center pivot dot */}
                         <circle
                           cx="0"
                           cy="0"
                           r="0.022"
-                          fill={glow?.amber ? '#FF9E1B' : glow?.cyan ? '#00C8EB' : '#4E6B94'}
+                          fill={glow ? glow.colorHex : '#4E6B94'}
                         />
                       </g>
                     </>
                   )}
+                  </g>
                 </g>
               );
             }
@@ -600,31 +1088,283 @@ export function BoardView({
           })}
         </svg>
 
-        {/* Layer 4: Accessible Interactive Tap Targets over Rotatable Mirrors */}
+        {/* Layer 4: Placement Drop Ripple (just-placed item spring shockwave) */}
+        {recentDrop && (() => {
+          const [rx, ry] = recentDrop.key.split(',').map(Number);
+          if (Number.isNaN(rx) || Number.isNaN(ry)) return null;
+          return (
+            <div
+              key={`ripple-${recentDrop.key}-${recentDrop.tick}`}
+              className="pointer-events-none absolute flex items-center justify-center z-10"
+              style={{
+                left: `${(rx / size) * 100}%`,
+                top: `${(ry / size) * 100}%`,
+                width: `${100 / size}%`,
+                height: `${100 / size}%`,
+              }}
+            >
+              <span
+                className="w-[74%] h-[74%] rounded-2xl border-2 animate-drop-ripple"
+                style={{
+                  borderColor: recentDrop.color,
+                  boxShadow: `0 0 18px ${recentDrop.color}`,
+                }}
+              />
+            </div>
+          );
+        })()}
+
+        {/* Layer 4b: Empty cell placement drop/click targets + luminous magnetic snap ghost */}
         {interactive &&
-          rotatableMirrors.map((m) => {
-            const k = cellKey(m.x, m.y);
-            const orientation = mirrors[k] ?? m.initial;
-            const label = `Mirror at column ${m.x + 1}, row ${m.y + 1}, angled ${
-              orientation === '/' ? 'slash' : 'backslash'
-            }. Tap to rotate.`;
+          Array.from({ length: size }, (_, y) =>
+            Array.from({ length: size }, (_, x) => {
+              const placeable = isPlaceableCell(level, placed, x, y);
+              const isDragHover =
+                isDragging &&
+                !activeDrag?.overTray &&
+                activeDrag?.hoverCell?.x === x &&
+                activeDrag?.hoverCell?.y === y;
+              const isTapHover =
+                !isDragging &&
+                Boolean(selectedTrayItemId) &&
+                tapHoverCell?.x === x &&
+                tapHoverCell?.y === y;
+
+              if (!placeable) {
+                if (!isDragHover || (activeDrag?.fromCell?.x === x && activeDrag?.fromCell?.y === y)) {
+                  return null;
+                }
+                return (
+                  <div
+                    key={`blocked-${x}-${y}`}
+                    className="pointer-events-none absolute flex items-center justify-center z-20"
+                    style={{
+                      left: `${(x / size) * 100}%`,
+                      top: `${(y / size) * 100}%`,
+                      width: `${100 / size}%`,
+                      height: `${100 / size}%`,
+                    }}
+                  >
+                    <span className="w-[78%] h-[78%] rounded-xl border border-[#FF5C77]/50 bg-[#FF3B5C]/[0.08] transition-all duration-150" />
+                  </div>
+                );
+              }
+
+              const isHovered = isDragHover || isTapHover;
+              const previewItem =
+                isDragHover && activeDrag
+                  ? activeDrag.item
+                  : isTapHover && selectedTrayItemId
+                    ? trayById[selectedTrayItemId]
+                    : null;
+
+              return (
+                <button
+                  key={`slot-${x}-${y}`}
+                  type="button"
+                  data-sound="custom"
+                  data-testid={`slot-${x}-${y}`}
+                  data-snap-hover={isHovered ? 'true' : 'false'}
+                  aria-label={`Empty cell column ${x + 1}, row ${y + 1}`}
+                  onPointerEnter={() => {
+                    if (selectedTrayItemId && !isDragging) {
+                      setTapHoverCell({ x, y });
+                    }
+                  }}
+                  onPointerLeave={() => {
+                    setTapHoverCell((prev) => (prev?.x === x && prev?.y === y ? null : prev));
+                  }}
+                  onClick={() => {
+                    if (selectedTrayItemId) {
+                      onPlaceItem?.(selectedTrayItemId, x, y);
+                      setTapHoverCell(null);
+                    }
+                  }}
+                  style={{
+                    left: `${(x / size) * 100}%`,
+                    top: `${(y / size) * 100}%`,
+                    width: `${100 / size}%`,
+                    height: `${100 / size}%`,
+                  }}
+                  className={`absolute flex items-center justify-center transition-colors ${
+                    selectedTrayItemId && !isDragging
+                      ? 'cursor-copy'
+                      : 'pointer-events-none'
+                  }`}
+                >
+                  {(showEmptySlots || isHovered) && (
+                    <span
+                      className={`relative flex items-center justify-center w-[76%] h-[76%] rounded-xl border transition-all duration-150 ${
+                        isHovered
+                          ? 'scale-100 animate-snap-pulse'
+                          : 'border-dashed border-[#7DF6FF]/22 bg-[#00E5FF]/[0.025] scale-95'
+                      }`}
+                      style={
+                        isHovered
+                          ? {
+                              borderColor: `${dragAccent}E6`,
+                              backgroundColor: `${dragAccent}1C`,
+                              boxShadow: `0 0 20px ${dragAccent}45, inset 0 0 14px ${dragAccent}22`,
+                            }
+                          : undefined
+                      }
+                    >
+                      {!isHovered && (
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#7DF6FF]/30" />
+                      )}
+                      {isHovered && previewItem && (
+                        <span className="pointer-events-none flex items-center justify-center w-full h-full opacity-90 animate-ghost-enter">
+                          <TrayIcon item={previewItem} className="w-[78%] h-[78%] drop-shadow-[0_0_10px_rgba(255,255,255,0.28)]" />
+                        </span>
+                      )}
+                    </span>
+                  )}
+                </button>
+              );
+            })
+          )}
+
+        {/* Layer 5: Interactive Tap / Hold-Drag / Return Targets over Mirrors, Filters, and Placed Items */}
+        {interactive &&
+          effectiveLevel.cells.map((cell) => {
+            const k = cellKey(cell.x, cell.y);
+            const placedEntry = placed[k];
+            const isPlacedByPlayer = Boolean(placedEntry);
+            const placedItemDef = placedEntry ? trayById[placedEntry.itemId] : undefined;
+            const canRotateMirror = cell.kind === 'mirror' && !cell.fixed;
+            const canCycleFilter = cell.kind === 'filter' && !cell.fixed;
+            const isBeingDragged = dragFromKey === k;
+            const justDropped = recentDrop?.key === k;
+
+            if (!canRotateMirror && !canCycleFilter && !isPlacedByPlayer) return null;
+
+            const style = {
+              left: `${(cell.x / size) * 100}%`,
+              top: `${(cell.y / size) * 100}%`,
+              width: `${100 / size}%`,
+              height: `${100 / size}%`,
+            };
+
+            const handleContext = (e: React.MouseEvent) => {
+              if (!isPlacedByPlayer) return;
+              e.preventDefault();
+              onReturnPlacedItem?.(cell.x, cell.y);
+            };
+
+            const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+              if (!isPlacedByPlayer || !placedItemDef || e.button !== 0) return;
+              onPlacedPointerDown?.(cell.x, cell.y, placedItemDef, e);
+            };
+
+            const dragVisualClass = isBeingDragged
+              ? 'opacity-25 scale-90'
+              : justDropped
+                ? 'animate-piece-drop'
+                : '';
+
+            if (canRotateMirror) {
+              const orientation = mirrors[k] ?? cell.initial;
+              return (
+                <button
+                  key={`hit-${k}${justDropped ? `-${recentDrop!.tick}` : ''}`}
+                  type="button"
+                  data-sound="custom"
+                  onPointerDown={handlePointerDown}
+                  onContextMenu={handleContext}
+                  aria-label={`Mirror at column ${cell.x + 1}, row ${cell.y + 1}, angled ${
+                    orientation === '/' ? 'slash' : 'backslash'
+                  }.${isPlacedByPlayer ? ' Drag to move or right-click to return.' : ''}`}
+                  data-testid={`mirror-${cell.x}-${cell.y}`}
+                  data-orientation={orientation}
+                  data-placed={isPlacedByPlayer ? 'true' : 'false'}
+                  onClick={(e) => {
+                    if (shouldSuppressClickRef?.current) {
+                      shouldSuppressClickRef.current = false;
+                      return;
+                    }
+                    if (isPlacedByPlayer && e.shiftKey) {
+                      onReturnPlacedItem?.(cell.x, cell.y);
+                    } else {
+                      onToggleMirror?.(cell.x, cell.y);
+                    }
+                  }}
+                  style={style}
+                  className={`group absolute rounded-full bg-transparent hover:bg-[#00E5FF]/[0.05] active:bg-[#00E5FF]/[0.12] transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-[#00E5FF]/80 focus-visible:-outline-offset-2 ${
+                    isPlacedByPlayer ? 'touch-none' : ''
+                  } ${dragVisualClass}`}
+                >
+                  <span className="pointer-events-none absolute inset-2 rounded-full border border-transparent group-hover:border-[#00E5FF]/32 transition-colors" />
+                  {isBeingDragged && (
+                    <span className="pointer-events-none absolute inset-2.5 rounded-full border border-dashed border-[#7DF6FF]/65 bg-[#05080E]/55" />
+                  )}
+                </button>
+              );
+            }
+
+            if (canCycleFilter) {
+              const activeCol = filters[k] ?? cell.initialColor;
+              return (
+                <button
+                  key={`hit-${k}${justDropped ? `-${recentDrop!.tick}` : ''}`}
+                  type="button"
+                  data-sound="custom"
+                  onPointerDown={handlePointerDown}
+                  onContextMenu={handleContext}
+                  aria-label={`${BEAM_PALETTES[activeCol].name} color filter at column ${cell.x + 1}, row ${cell.y + 1}. Tap to cycle color.${
+                    isPlacedByPlayer ? ' Drag to move or right-click to return.' : ''
+                  }`}
+                  data-testid={`filter-${cell.x}-${cell.y}`}
+                  data-color={activeCol}
+                  data-placed={isPlacedByPlayer ? 'true' : 'false'}
+                  onClick={(e) => {
+                    if (shouldSuppressClickRef?.current) {
+                      shouldSuppressClickRef.current = false;
+                      return;
+                    }
+                    if (isPlacedByPlayer && e.shiftKey) {
+                      onReturnPlacedItem?.(cell.x, cell.y);
+                    } else {
+                      onCycleFilter?.(cell.x, cell.y);
+                    }
+                  }}
+                  style={style}
+                  className={`group absolute rounded-full bg-transparent hover:bg-white/[0.05] active:bg-white/[0.1] transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-white/75 focus-visible:-outline-offset-2 ${
+                    isPlacedByPlayer ? 'touch-none' : ''
+                  } ${dragVisualClass}`}
+                >
+                  <span className="pointer-events-none absolute inset-2 rounded-full border border-transparent group-hover:border-white/28 transition-colors" />
+                  {isBeingDragged && (
+                    <span className="pointer-events-none absolute inset-2.5 rounded-full border border-dashed border-white/55 bg-[#05080E]/55" />
+                  )}
+                </button>
+              );
+            }
+
+            // Placed absorber / combiner / portal (draggable & right-click returnable)
             return (
               <button
-                key={`hit-${k}`}
+                key={`hit-${k}${justDropped ? `-${recentDrop!.tick}` : ''}`}
                 type="button"
-                aria-label={label}
-                data-testid={`mirror-${m.x}-${m.y}`}
-                data-orientation={orientation}
-                onClick={() => onToggleMirror?.(m.x, m.y)}
-                style={{
-                  left: `${(m.x / size) * 100}%`,
-                  top: `${(m.y / size) * 100}%`,
-                  width: `${100 / size}%`,
-                  height: `${100 / size}%`,
+                data-sound="custom"
+                onPointerDown={handlePointerDown}
+                onContextMenu={handleContext}
+                onClick={(e) => {
+                  if (shouldSuppressClickRef?.current) {
+                    shouldSuppressClickRef.current = false;
+                    return;
+                  }
+                  if (e.shiftKey) {
+                    onReturnPlacedItem?.(cell.x, cell.y);
+                  }
                 }}
-                className="group absolute rounded-full bg-transparent hover:bg-[#00E5FF]/[0.05] active:bg-[#00E5FF]/[0.12] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[#00E5FF]/80 focus-visible:-outline-offset-2"
+                aria-label={`Placed ${cell.kind} at column ${cell.x + 1}, row ${cell.y + 1}. Drag to move or right-click to return.`}
+                data-testid={`placed-${cell.x}-${cell.y}`}
+                style={style}
+                className={`group absolute rounded-full bg-transparent hover:bg-[#00E5FF]/[0.05] transition-all cursor-grab active:cursor-grabbing touch-none ${dragVisualClass}`}
               >
-                <span className="pointer-events-none absolute inset-2 rounded-full border border-transparent group-hover:border-[#00E5FF]/32 transition-colors" />
+                {isBeingDragged && (
+                  <span className="pointer-events-none absolute inset-2.5 rounded-full border border-dashed border-[#7DF6FF]/65 bg-[#05080E]/55" />
+                )}
               </button>
             );
           })}

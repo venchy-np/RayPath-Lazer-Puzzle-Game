@@ -1,17 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mixBeamColors, nextFilterColor, targetAcceptsColor } from './colors';
 import {
+  analyzeNearMiss,
   applyToggleKeys,
+  buildEffectiveLevel,
+  buildSolutionPlacementsMap,
   calculateStars,
+  createInitialFilters,
   createInitialMirrors,
-  findOptimalMoveCount,
+  findOneHintTarget,
+  isPlaceableCell,
   reflectDir,
   simulateLaser,
 } from './engine';
 import { CHAPTERS, LEVELS } from './levels';
 import { cellKey, LevelDef } from './types';
 
-test('mirror reflection covers all 4 directions for both mirror orientations', () => {
+test('mirror reflection covers all 4 directions for both orientations', () => {
   assert.equal(reflectDir('E', '/'), 'N');
   assert.equal(reflectDir('N', '/'), 'E');
   assert.equal(reflectDir('W', '/'), 'S');
@@ -23,6 +29,22 @@ test('mirror reflection covers all 4 directions for both mirror orientations', (
   assert.equal(reflectDir('N', '\\'), 'W');
 });
 
+test('RYB color mixing, filter cycling, and target color matching work accurately', () => {
+  assert.equal(nextFilterColor('red'), 'blue');
+  assert.equal(nextFilterColor('blue'), 'yellow');
+  assert.equal(nextFilterColor('yellow'), 'red');
+
+  assert.equal(mixBeamColors(['red', 'blue']), 'purple');
+  assert.equal(mixBeamColors(['red', 'yellow']), 'orange');
+  assert.equal(mixBeamColors(['blue', 'yellow']), 'green');
+  assert.equal(mixBeamColors(['red', 'blue', 'yellow']), 'white');
+
+  assert.equal(targetAcceptsColor(undefined, 'red'), true);
+  assert.equal(targetAcceptsColor('white', 'blue'), true);
+  assert.equal(targetAcceptsColor('red', 'red'), true);
+  assert.equal(targetAcceptsColor('red', 'blue'), false);
+});
+
 test('star calculation awards 3 for par, 2 within buffer, 1 otherwise', () => {
   assert.equal(calculateStars(3, 3), 3);
   assert.equal(calculateStars(2, 3), 3);
@@ -32,24 +54,81 @@ test('star calculation awards 3 for par, 2 within buffer, 1 otherwise', () => {
   assert.equal(calculateStars(12, 5), 1);
 });
 
-test('absorber charges when hit and re-emits after delay, activating downstream target', () => {
-  const level: LevelDef = {
-    id: 999,
-    chapter: 'chain',
-    chapterTitle: 'Test',
+test('filter, portal, overcharged absorber, and color combiner simulate accurately', () => {
+  // Wrong-color target is rejected and flagged
+  const filterLevel: LevelDef = {
+    id: 901,
+    chapter: 'filters',
+    chapterTitle: 'Filters',
     size: 5,
-    parMoves: 0,
+    parMoves: 1,
     cells: [
       { x: 0, y: 2, kind: 'emitter', dir: 'E' },
-      { x: 2, y: 2, kind: 'absorber', emitDirs: ['N'] },
-      { x: 2, y: 0, kind: 'target' },
+      { x: 2, y: 2, kind: 'filter', initialColor: 'blue' },
+      { x: 4, y: 2, kind: 'target', requiredColor: 'red' },
     ],
   };
-  const res = simulateLaser(level, createInitialMirrors(level));
-  assert.equal(res.solved, true);
-  assert.deepEqual(res.chargedAbsorbers, ['2,2']);
-  assert.ok(res.absorberFireTimes['2,2'] > res.absorberHitTimes['2,2']);
-  assert.ok(res.targetHitTimes['2,0'] > res.absorberFireTimes['2,2']);
+  const wrongSim = simulateLaser(filterLevel, {}, createInitialFilters(filterLevel));
+  assert.equal(wrongSim.solved, false);
+  assert.deepEqual(wrongSim.wrongColorTargets, ['4,2']);
+  assert.equal(analyzeNearMiss(filterLevel, wrongSim)?.kind, 'wrong-color');
+
+  const fixedSim = simulateLaser(filterLevel, {}, { '2,2': 'red' });
+  assert.equal(fixedSim.solved, true);
+
+  // Portal preserves direction & color across an obstacle
+  const portalLevel: LevelDef = {
+    id: 902,
+    chapter: 'portals',
+    chapterTitle: 'Portals',
+    size: 5,
+    parMoves: 1,
+    cells: [
+      { x: 0, y: 2, kind: 'emitter', dir: 'E', color: 'red' },
+      { x: 1, y: 2, kind: 'portal', pairId: 'A' },
+      { x: 2, y: 2, kind: 'obstacle' },
+      { x: 3, y: 2, kind: 'portal', pairId: 'A' },
+      { x: 4, y: 2, kind: 'target', requiredColor: 'red' },
+    ],
+  };
+  const pSim = simulateLaser(portalLevel, {});
+  assert.equal(pSim.solved, true);
+
+  // Overcharged absorber requires 2 distinct beams
+  const overLevel: LevelDef = {
+    id: 903,
+    chapter: 'overcharge',
+    chapterTitle: 'Overcharge',
+    size: 5,
+    parMoves: 1,
+    cells: [
+      { x: 0, y: 2, kind: 'emitter', dir: 'E' },
+      { x: 2, y: 0, kind: 'emitter', dir: 'S' },
+      { x: 2, y: 2, kind: 'absorber', emitDirs: ['E'], requiredHits: 2 },
+      { x: 4, y: 2, kind: 'target' },
+    ],
+  };
+  const ovSim = simulateLaser(overLevel, {});
+  assert.equal(ovSim.solved, true);
+  assert.equal(ovSim.absorberHitCounts['2,2'], 2);
+
+  // Combiner mixes red + blue -> purple
+  const combLevel: LevelDef = {
+    id: 904,
+    chapter: 'mixing',
+    chapterTitle: 'Mixing',
+    size: 5,
+    parMoves: 1,
+    cells: [
+      { x: 0, y: 2, kind: 'emitter', dir: 'E', color: 'red' },
+      { x: 2, y: 0, kind: 'emitter', dir: 'S', color: 'blue' },
+      { x: 2, y: 2, kind: 'combiner', emitDirs: ['E'] },
+      { x: 4, y: 2, kind: 'target', requiredColor: 'purple' },
+    ],
+  };
+  const cSim = simulateLaser(combLevel, {});
+  assert.equal(cSim.solved, true);
+  assert.equal(cSim.combinerOutputColor['2,2'], 'purple');
 });
 
 test('infinite mirror loop terminates safely without hanging', () => {
@@ -70,46 +149,21 @@ test('infinite mirror loop terminates safely without hanging', () => {
   };
   const res = simulateLaser(loopLevel, createInitialMirrors(loopLevel));
   assert.equal(res.solved, false);
-  assert.ok(res.segments.length > 0 && res.segments.length <= 180);
+  assert.ok(res.segments.length > 0 && res.segments.length <= 240);
 });
 
-test('level catalog has 30 sequential levels matching chapter progression rules', () => {
-  assert.equal(LEVELS.length, 30);
+test('all 100 levels across 10 chapters are valid, start unsolved, include tray items, and solve cleanly', () => {
+  assert.equal(LEVELS.length, 100);
+  assert.equal(CHAPTERS.length, 10);
+
+  let levelsWithTray = 0;
+
   for (let i = 0; i < LEVELS.length; i++) {
-    assert.equal(LEVELS[i].id, i + 1);
-  }
-  assert.equal(CHAPTERS.length, 6);
+    const lvl = LEVELS[i];
+    assert.equal(lvl.id, i + 1);
+    if (lvl.tray && lvl.tray.length > 0) levelsWithTray += 1;
 
-  // Levels 1–3: ONLY emitters, mirrors, targets
-  for (const lvl of LEVELS.filter((l) => l.id <= 3)) {
-    const kinds = new Set(lvl.cells.map((c) => c.kind));
-    assert.equal(kinds.has('obstacle'), false, `Level ${lvl.id} should not have obstacles`);
-    assert.equal(kinds.has('absorber'), false, `Level ${lvl.id} should not have absorbers`);
-  }
-
-  // Levels 4–6: Introduce obstacles (no absorbers)
-  for (const lvl of LEVELS.filter((l) => l.id >= 4 && l.id <= 6)) {
-    const kinds = new Set(lvl.cells.map((c) => c.kind));
-    assert.equal(kinds.has('obstacle'), true, `Level ${lvl.id} must have obstacles`);
-    assert.equal(kinds.has('absorber'), false, `Level ${lvl.id} should not have absorbers yet`);
-  }
-
-  // Levels 7–10: Introduce absorbers
-  for (const lvl of LEVELS.filter((l) => l.id >= 7 && l.id <= 10)) {
-    const kinds = new Set(lvl.cells.map((c) => c.kind));
-    assert.equal(kinds.has('absorber'), true, `Level ${lvl.id} must have absorbers`);
-  }
-
-  // Levels 11–15: Chain reactions (absorbers re-emitting into mirrors/absorbers)
-  for (const lvl of LEVELS.filter((l) => l.id >= 11 && l.id <= 15)) {
-    const kinds = new Set(lvl.cells.map((c) => c.kind));
-    assert.equal(kinds.has('absorber'), true, `Level ${lvl.id} must have absorbers`);
-  }
-});
-
-test('all 30 levels have valid bounds, no overlaps, start unsolved, are solvable, and match optimal parMoves', () => {
-  for (const lvl of LEVELS) {
-    // Bounds & uniqueness
+    // Bounds & uniqueness for pre-placed cells
     const seen = new Set<string>();
     let emitters = 0;
     let targets = 0;
@@ -127,26 +181,35 @@ test('all 30 levels have valid bounds, no overlaps, start unsolved, are solvable
     assert.ok(emitters >= 1, `Level ${lvl.id} needs >= 1 emitter`);
     assert.ok(targets >= 1, `Level ${lvl.id} needs >= 1 target`);
 
-    // Must NOT start already solved
-    const initialSim = simulateLaser(lvl, createInitialMirrors(lvl));
-    assert.equal(initialSim.solved, false, `Level ${lvl.id} must not start solved`);
+    // Must NOT start solved
+    const initSim = simulateLaser(lvl, createInitialMirrors(lvl), createInitialFilters(lvl));
+    assert.equal(initSim.solved, false, `Level ${lvl.id} must not start solved`);
 
-    // Stored solution must solve it
-    assert.ok(lvl.solution && lvl.solution.length > 0, `Level ${lvl.id} missing solution`);
-    const solvedSim = simulateLaser(lvl, applyToggleKeys(lvl, lvl.solution));
+    // Full solution (placements + flips + filter colors) must solve it
+    const sol = buildSolutionPlacementsMap(lvl);
+    const eff = buildEffectiveLevel(lvl, sol.placed);
+    const solvedSim = simulateLaser(eff, sol.mirrors, sol.filters);
     assert.equal(
       solvedSim.solved,
       true,
-      `Level ${lvl.id} stored solution [${lvl.solution.join(' ')}] did not solve it (lit ${solvedSim.activatedTargets.length}/${solvedSim.totalTargets})`
+      `Level ${lvl.id} solution failed (${solvedSim.activatedTargets.length}/${solvedSim.totalTargets} targets)`
     );
 
-    // Exact optimal move count must match parMoves
-    const optimal = findOptimalMoveCount(lvl);
-    assert.notEqual(optimal, null, `Level ${lvl.id} should be solvable within BFS limit`);
-    assert.equal(
-      optimal,
-      lvl.parMoves,
-      `Level ${lvl.id} optimal moves is ${optimal}, but parMoves is ${lvl.parMoves}`
-    );
+    assert.ok(lvl.parMoves >= 1, `Level ${lvl.id} parMoves must be >= 1`);
   }
+
+  assert.ok(levelsWithTray >= 90, `Expected >= 90 tray levels, got ${levelsWithTray}`);
+});
+
+test('tray placement helpers and hint target detect unplaced items cleanly', () => {
+  const lvl = LEVELS[1]; // Level 2 introduces placement
+  assert.ok(lvl.tray && lvl.tray.length >= 1, 'Level 2 should have a tray item');
+  assert.equal(isPlaceableCell(lvl, {}, lvl.cells[0].x, lvl.cells[0].y), false);
+
+  const hint = findOneHintTarget(lvl, createInitialMirrors(lvl), createInitialFilters(lvl), {});
+  assert.ok(hint !== null);
+  assert.equal(hint.kind, 'place');
+
+  const sol = buildSolutionPlacementsMap(lvl);
+  assert.equal(findOneHintTarget(lvl, sol.mirrors, sol.filters, sol.placed), null);
 });

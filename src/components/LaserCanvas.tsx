@@ -1,13 +1,17 @@
 import { useEffect, useRef } from 'react';
-import { ABSORBER_CHARGE_DURATION } from '../game/engine';
-import { cellKey, Dir, MirrorMap, SimulationResult } from '../game/types';
+import { BEAM_PALETTES } from '../game/colors';
+import { ABSORBER_CHARGE_DURATION, COMBINER_CHARGE_DURATION } from '../game/engine';
+import { BeamColor, cellKey, Dir, MirrorMap, NearMissInfo, SimulationResult } from '../game/types';
 
 interface LaserCanvasProps {
   gridSize: number;
   simulation: SimulationResult | null;
   simTime: number;
   mirrors: MirrorMap;
-  initialOrientations?: Record<string, '/' | '\\'>;
+  nearMiss?: NearMissInfo | null;
+  victoryBurst?: boolean;
+  /** Increment when live-rerouting beam on move so a brief burst flare fires cleanly */
+  liveEditTick?: number;
 }
 
 interface Spark {
@@ -78,37 +82,53 @@ function traceElectricPath(
 }
 
 /**
- * High-DPI additive Canvas engine for flowing sci-fi electric plasma beams,
+ * High-DPI additive Canvas engine for multi-color sci-fi electric plasma beams,
  * realistic mirror specular surface reflections, directional bounce sheen cones,
- * absorber charge spirals, prism caustic flares, and reactive sparks.
+ * absorber/combiner charge spirals, portal warp flashes, and reactive sparks.
  */
 export function LaserCanvas({
   gridSize,
   simulation,
   simTime,
   mirrors,
+  nearMiss = null,
+  victoryBurst = false,
+  liveEditTick = 0,
 }: LaserCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const sparksRef = useRef<Spark[]>([]);
   const lastFrameRef = useRef<number>(0);
   const lastSpawnSimRef = useRef<number>(-1);
+  const victoryFiredRef = useRef<boolean>(false);
 
   const simulationRef = useRef<SimulationResult | null>(simulation);
   const simTimeRef = useRef<number>(simTime);
   const gridSizeRef = useRef<number>(gridSize);
   const mirrorsRef = useRef<MirrorMap>(mirrors);
+  const nearMissRef = useRef<NearMissInfo | null>(nearMiss);
+  const victoryBurstRef = useRef<boolean>(victoryBurst);
 
   simulationRef.current = simulation;
   simTimeRef.current = simTime;
   gridSizeRef.current = gridSize;
   mirrorsRef.current = mirrors;
+  nearMissRef.current = nearMiss;
+  victoryBurstRef.current = victoryBurst;
 
   useEffect(() => {
     if (!simulation) {
       sparksRef.current = [];
       lastSpawnSimRef.current = -1;
+      victoryFiredRef.current = false;
     }
   }, [simulation]);
+
+  // Reset spawn gate gently when live-rerouting so subtle mirror/filter sparks appear
+  useEffect(() => {
+    if (liveEditTick > 0) {
+      victoryFiredRef.current = false;
+    }
+  }, [liveEditTick]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -161,25 +181,64 @@ export function LaserCanvas({
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
 
-        // 1. Build directional reflection map so we know which side of each mirror reflects
-        const mirrorIncoming = new Map<string, Array<{ dir: Dir; isAmber: boolean; time: number }>>();
+        const resolveSegPalette = (color: BeamColor, sourceKind: string) => {
+          if (sourceKind === 'absorber' && color === 'white') {
+            return {
+              outerGlow: 'rgba(255, 118, 0, 0.18)',
+              midGlow: 'rgba(255, 184, 52, 0.4)',
+              arc: 'rgba(255, 224, 128, 0.94)',
+              arcSub: 'rgba(255, 145, 20, 0.76)',
+              brightHex: '#FFE49E',
+              rgb: '255, 196, 65',
+              sparkHex: '#FFD166',
+            };
+          }
+          const pal = BEAM_PALETTES[color];
+          return {
+            outerGlow: pal.outerGlow,
+            midGlow: pal.midGlow,
+            arc: pal.arc,
+            arcSub: pal.arcSub,
+            brightHex: pal.brightHex,
+            rgb: pal.rgb,
+            sparkHex: pal.brightHex,
+          };
+        };
+
+        // 1. Directional reflection map
+        const mirrorIncoming = new Map<
+          string,
+          Array<{ dir: Dir; color: BeamColor; sourceKind: string; time: number }>
+        >();
         for (const seg of sim.segments) {
           if (seg.exitsGrid || tSim < seg.endTime) continue;
           const k = cellKey(Math.round(seg.toX), Math.round(seg.toY));
           if (!currentMirrors[k]) continue;
           const list = mirrorIncoming.get(k) ?? [];
-          list.push({ dir: seg.dir, isAmber: seg.sourceKind === 'absorber', time: seg.endTime });
+          list.push({
+            dir: seg.dir,
+            color: seg.color,
+            sourceKind: seg.sourceKind,
+            time: seg.endTime,
+          });
           mirrorIncoming.set(k, list);
         }
 
-        // 2. Spawn sparks biased along mirror reflection angles
+        // 2. Reactive sparks at events
         if (!prefersReduced && tSim !== lastSpawnSimRef.current) {
           const sparks = sparksRef.current;
-          if (sparks.length < 150) {
+          if (sparks.length < 160) {
             for (const ev of sim.events) {
               if (tSim >= ev.time && tSim - ev.time < 0.045) {
-                const isAmber = ev.sourceKind === 'absorber';
-                const burstCount = ev.kind === 'absorber-fire' ? 14 : ev.kind === 'target' ? 10 : 6;
+                const pal = resolveSegPalette(ev.color, ev.sourceKind);
+                const burstCount =
+                  ev.kind === 'absorber-fire' || ev.kind === 'combiner-fire'
+                    ? 14
+                    : ev.kind === 'target' || ev.kind === 'portal'
+                      ? 10
+                      : ev.kind === 'filter'
+                        ? 8
+                        : 5;
                 for (let b = 0; b < burstCount; b++) {
                   const angle = Math.random() * Math.PI * 2;
                   const speed = (0.65 + Math.random() * 2.1) * cellPx;
@@ -190,7 +249,7 @@ export function LaserCanvas({
                     vy: Math.sin(angle) * speed,
                     life: 0,
                     maxLife: 0.24 + Math.random() * 0.28,
-                    color: isAmber ? '#FFD166' : '#7BF3FF',
+                    color: ev.kind === 'target-wrong-color' ? '#FF758F' : pal.sparkHex,
                     size: (0.018 + Math.random() * 0.025) * cellPx,
                   });
                 }
@@ -219,15 +278,11 @@ export function LaserCanvas({
           const len = Math.hypot(dx, dy);
           if (len < 1) continue;
 
-          const isAmber = seg.sourceKind === 'absorber';
-          const outerGlow = isAmber ? 'rgba(255, 118, 0, 0.17)' : 'rgba(0, 150, 255, 0.17)';
-          const midGlow = isAmber ? 'rgba(255, 184, 52, 0.38)' : 'rgba(0, 232, 255, 0.38)';
-          const arcColor = isAmber ? 'rgba(255, 224, 128, 0.92)' : 'rgba(165, 245, 255, 0.92)';
-          const arcSubColor = isAmber ? 'rgba(255, 145, 20, 0.72)' : 'rgba(56, 189, 248, 0.74)';
+          const pal = resolveSegPalette(seg.color, seg.sourceKind);
           const breath = prefersReduced ? 1 : 0.92 + Math.sin(clock * 14 + idx) * 0.08;
 
           // Wide atmospheric aura
-          ctx.strokeStyle = outerGlow;
+          ctx.strokeStyle = pal.outerGlow;
           ctx.lineWidth = cellPx * 0.36 * breath;
           ctx.beginPath();
           ctx.moveTo(x1, y1);
@@ -235,7 +290,7 @@ export function LaserCanvas({
           ctx.stroke();
 
           // Tight inner energy sheath
-          ctx.strokeStyle = midGlow;
+          ctx.strokeStyle = pal.midGlow;
           ctx.lineWidth = cellPx * 0.135 * breath;
           ctx.beginPath();
           ctx.moveTo(x1, y1);
@@ -245,17 +300,17 @@ export function LaserCanvas({
           // Flowing crackling electricity strands
           if (!prefersReduced) {
             traceElectricPath(ctx, x1, y1, x2, y2, cellPx, clock, idx + 1.4, 0.032, 0.085, 19);
-            ctx.strokeStyle = arcSubColor;
+            ctx.strokeStyle = pal.arcSub;
             ctx.lineWidth = cellPx * 0.04;
             ctx.stroke();
 
             traceElectricPath(ctx, x1, y1, x2, y2, cellPx, clock * 1.15, idx + 7.9, 0.068, 0.11, 28);
-            ctx.strokeStyle = arcColor;
+            ctx.strokeStyle = pal.arc;
             ctx.lineWidth = cellPx * 0.027;
             ctx.stroke();
 
             traceElectricPath(ctx, x1, y1, x2, y2, cellPx, clock * 0.85, idx + 19.3, 0.088, 0.06, -16);
-            ctx.strokeStyle = isAmber ? 'rgba(255, 244, 196, 0.52)' : 'rgba(218, 252, 255, 0.52)';
+            ctx.strokeStyle = `rgba(${pal.rgb}, 0.52)`;
             ctx.lineWidth = cellPx * 0.015;
             ctx.stroke();
           }
@@ -268,7 +323,7 @@ export function LaserCanvas({
           ctx.lineTo(x2, y2);
           ctx.stroke();
 
-          // Traveling photon energy pulses
+          // Traveling photon pulses
           if (!prefersReduced) {
             const boltSpacing = cellPx * 1.4;
             const boltSpeed = cellPx * 4.2;
@@ -279,8 +334,8 @@ export function LaserCanvas({
               const by = y1 + dy * t;
               const r = cellPx * 0.12;
               const grad = ctx.createRadialGradient(bx, by, 0, bx, by, r);
-              grad.addColorStop(0, 'rgba(255,255,255,0.94)');
-              grad.addColorStop(0.35, isAmber ? 'rgba(255,205,70,0.6)' : 'rgba(90,240,255,0.6)');
+              grad.addColorStop(0, 'rgba(255,255,255,0.95)');
+              grad.addColorStop(0.35, `rgba(${pal.rgb}, 0.62)`);
               grad.addColorStop(1, 'rgba(0,0,0,0)');
               ctx.fillStyle = grad;
               ctx.beginPath();
@@ -294,7 +349,7 @@ export function LaserCanvas({
             const headR = cellPx * 0.27;
             const grad = ctx.createRadialGradient(x2, y2, 0, x2, y2, headR);
             grad.addColorStop(0, 'rgba(255,255,255,1)');
-            grad.addColorStop(0.28, isAmber ? 'rgba(255,210,75,0.9)' : 'rgba(0,235,255,0.9)');
+            grad.addColorStop(0.28, `rgba(${pal.rgb}, 0.92)`);
             grad.addColorStop(1, 'rgba(0,0,0,0)');
             ctx.fillStyle = grad;
             ctx.beginPath();
@@ -303,8 +358,7 @@ export function LaserCanvas({
           }
         }
 
-        // 4. REALISTIC MIRROR REFLECTION OPTICS:
-        // Specular light sheen streaking along the mirror face + directional bounce cone!
+        // 4. Mirror specular surface reflections & bounce cones
         for (const [k, hits] of mirrorIncoming.entries()) {
           const [mx, my] = k.split(',').map(Number);
           const orient = currentMirrors[k];
@@ -318,13 +372,11 @@ export function LaserCanvas({
           for (const hit of hits) {
             const age = tSim - hit.time;
             const flashBoost = age < 0.28 ? 1 + (1 - age / 0.28) * 0.8 : 1;
-            const rgb = hit.isAmber ? '255, 196, 65' : '0, 232, 255';
+            const pal = resolveSegPalette(hit.color, hit.sourceKind);
 
-            // Incoming beam points toward mirror -> mirror normal pointing BACK into the incident quadrant
             const inAngle = DIR_ANGLE[hit.dir];
             const incDx = -Math.cos(inAngle);
             const incDy = -Math.sin(inAngle);
-            // Perpendicular normal candidates to blade vector (bx, by): (-by, bx) and (by, -bx)
             let nx = -by;
             let ny = bx;
             if (nx * incDx + ny * incDy < 0) {
@@ -333,13 +385,12 @@ export function LaserCanvas({
             }
             const normalAngle = Math.atan2(ny, nx);
 
-            // A: Soft half-space reflected light fan radiating strictly from the LIT side of the mirror!
             ctx.save();
             ctx.translate(cx, cy);
             const fanR = cellPx * 0.52 * (prefersReduced ? 1 : 0.96 + Math.sin(clock * 12) * 0.04);
             const fanGrad = ctx.createRadialGradient(0, 0, cellPx * 0.03, 0, 0, fanR);
             fanGrad.addColorStop(0, `rgba(255, 255, 255, ${0.55 * Math.min(1, flashBoost * 0.85)})`);
-            fanGrad.addColorStop(0.28, `rgba(${rgb}, ${0.34 * Math.min(1, flashBoost * 0.85)})`);
+            fanGrad.addColorStop(0.28, `rgba(${pal.rgb}, ${0.34 * Math.min(1, flashBoost * 0.85)})`);
             fanGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
             ctx.fillStyle = fanGrad;
             ctx.beginPath();
@@ -348,7 +399,6 @@ export function LaserCanvas({
             ctx.closePath();
             ctx.fill();
 
-            // B: Specular sheen blazing directly along the struck glass mirror edge
             const halfLen = cellPx * 0.34;
             const faceOff = cellPx * 0.035;
             const sx1 = -bx * halfLen + nx * faceOff;
@@ -356,7 +406,7 @@ export function LaserCanvas({
             const sx2 = bx * halfLen + nx * faceOff;
             const sy2 = by * halfLen + ny * faceOff;
 
-            ctx.strokeStyle = `rgba(${rgb}, ${0.88})`;
+            ctx.strokeStyle = `rgba(${pal.rgb}, 0.88)`;
             ctx.lineWidth = cellPx * 0.068 * Math.min(1.4, flashBoost);
             ctx.beginPath();
             ctx.moveTo(sx1, sy1);
@@ -373,7 +423,7 @@ export function LaserCanvas({
           }
         }
 
-        // 5. Absorber radial bloom & swirling charging arcs
+        // 5. Absorber radial bloom & charging arcs
         for (const [k, hitTime] of Object.entries(sim.absorberHitTimes)) {
           if (tSim < hitTime) continue;
           const [ax, ay] = k.split(',').map(Number);
@@ -406,18 +456,42 @@ export function LaserCanvas({
           }
         }
 
-        // 6. Prism Target radiant bloom
+        // 6. Combiner radial chromatic bloom
+        for (const [k, outColor] of Object.entries(sim.combinerOutputColor)) {
+          const fireTime = sim.combinerFireTimes[k];
+          if (fireTime === undefined || tSim < fireTime - COMBINER_CHARGE_DURATION) continue;
+          const [bx, by] = k.split(',').map(Number);
+          const cx = (bx + 0.5) * cellPx;
+          const cy = (by + 0.5) * cellPx;
+          const pal = BEAM_PALETTES[outColor];
+          const isCharged = tSim >= fireTime;
+          const haloR = cellPx * (isCharged ? 0.62 : 0.44);
+          const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, haloR);
+          grad.addColorStop(0, `rgba(255, 255, 255, ${isCharged ? 0.62 : 0.35})`);
+          grad.addColorStop(0.35, `rgba(${pal.rgb}, ${isCharged ? 0.46 : 0.25})`);
+          grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(cx, cy, haloR, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // 7. Prism Target radiant color-matched bloom
         for (const [k, hitTime] of Object.entries(sim.targetHitTimes)) {
           if (tSim < hitTime) continue;
           const [tx, ty] = k.split(',').map(Number);
+          const ev = sim.events.find(
+            (e) => e.kind === 'target' && e.x === tx && e.y === ty
+          );
+          const pal = BEAM_PALETTES[ev?.color ?? 'white'];
           const cx = (tx + 0.5) * cellPx;
           const cy = (ty + 0.5) * cellPx;
           const pulse = prefersReduced ? 1 : 0.92 + Math.sin(clock * 8 + tx + ty) * 0.08;
           const r = cellPx * 0.58 * pulse;
           const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
           grad.addColorStop(0, 'rgba(255, 255, 255, 0.72)');
-          grad.addColorStop(0.28, 'rgba(0, 238, 255, 0.42)');
-          grad.addColorStop(0.62, 'rgba(99, 102, 241, 0.14)');
+          grad.addColorStop(0.28, `rgba(${pal.rgb}, 0.46)`);
+          grad.addColorStop(0.62, `rgba(${pal.rgb}, 0.14)`);
           grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
           ctx.fillStyle = grad;
           ctx.beginPath();
@@ -425,24 +499,101 @@ export function LaserCanvas({
           ctx.fill();
         }
 
-        // 7. Block impact glow
+        // 8. Block impact glow & wrong-color warning ripple
         for (const ev of sim.events) {
-          if (ev.kind !== 'block' || tSim < ev.time) continue;
-          const isAmber = ev.sourceKind === 'absorber';
-          const cx = (ev.x + 0.5) * cellPx;
-          const cy = (ev.y + 0.5) * cellPx;
-          const r = cellPx * 0.2;
-          const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
-          grad.addColorStop(0, 'rgba(255,255,255,0.92)');
-          grad.addColorStop(0.4, isAmber ? 'rgba(255,180,45,0.65)' : 'rgba(0,235,255,0.65)');
-          grad.addColorStop(1, 'rgba(0,0,0,0)');
-          ctx.fillStyle = grad;
-          ctx.beginPath();
-          ctx.arc(cx, cy, r, 0, Math.PI * 2);
-          ctx.fill();
+          if (tSim < ev.time) continue;
+          if (ev.kind === 'block') {
+            const pal = resolveSegPalette(ev.color, ev.sourceKind);
+            const cx = (ev.x + 0.5) * cellPx;
+            const cy = (ev.y + 0.5) * cellPx;
+            const r = cellPx * 0.2;
+            const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+            grad.addColorStop(0, 'rgba(255,255,255,0.92)');
+            grad.addColorStop(0.4, `rgba(${pal.rgb}, 0.65)`);
+            grad.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.arc(cx, cy, r, 0, Math.PI * 2);
+            ctx.fill();
+          } else if (ev.kind === 'target-wrong-color') {
+            const cx = (ev.x + 0.5) * cellPx;
+            const cy = (ev.y + 0.5) * cellPx;
+            const rr = cellPx * (0.28 + (prefersReduced ? 0.08 : (clock * 0.45) % 0.22));
+            ctx.save();
+            ctx.globalCompositeOperation = 'source-over';
+            ctx.strokeStyle = 'rgba(255, 110, 138, 0.72)';
+            ctx.lineWidth = Math.max(1.5, cellPx * 0.024);
+            ctx.beginPath();
+            ctx.arc(cx, cy, rr, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+          }
         }
 
-        // 8. Flying electric sparks
+        // 9. Victory burst sparks from every lit target
+        if (!prefersReduced && victoryBurstRef.current && !victoryFiredRef.current) {
+          victoryFiredRef.current = true;
+          const sparks = sparksRef.current;
+          for (const k of sim.activatedTargets) {
+            const [tx, ty] = k.split(',').map(Number);
+            const ev = sim.events.find(
+              (e) => e.kind === 'target' && e.x === tx && e.y === ty
+            );
+            const targetHex = BEAM_PALETTES[ev?.color ?? 'white'].brightHex;
+            for (let b = 0; b < 22; b++) {
+              const angle = (b / 22) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
+              const speed = (1.1 + Math.random() * 2.8) * cellPx;
+              sparks.push({
+                x: (tx + 0.5) * cellPx,
+                y: (ty + 0.5) * cellPx,
+                vx: Math.cos(angle) * speed,
+                vy: Math.sin(angle) * speed,
+                life: 0,
+                maxLife: 0.55 + Math.random() * 0.38,
+                color: b % 3 === 0 ? '#FFFFFF' : b % 2 === 0 ? targetHex : '#FFD166',
+                size: (0.022 + Math.random() * 0.032) * cellPx,
+              });
+            }
+          }
+        }
+
+        // 10. Near-miss dashed alignment cue
+        const miss = nearMissRef.current;
+        if (
+          miss &&
+          (miss.kind === 'blocked-align' || miss.kind === 'row-col-miss') &&
+          miss.focusPoint &&
+          miss.targetPoint
+        ) {
+          const fx = (miss.focusPoint.x + 0.5) * cellPx;
+          const fy = (miss.focusPoint.y + 0.5) * cellPx;
+          const tx = (miss.targetPoint.x + 0.5) * cellPx;
+          const ty = (miss.targetPoint.y + 0.5) * cellPx;
+          const pulse = prefersReduced ? 0.75 : 0.48 + 0.34 * Math.sin(clock * 5.2);
+
+          ctx.save();
+          ctx.globalCompositeOperation = 'source-over';
+          ctx.setLineDash([cellPx * 0.09, cellPx * 0.09]);
+          ctx.lineDashOffset = prefersReduced ? 0 : -clock * cellPx * 0.45;
+          ctx.strokeStyle = `rgba(255, 130, 148, ${0.65 * pulse})`;
+          ctx.lineWidth = Math.max(1.5, cellPx * 0.02);
+          ctx.beginPath();
+          ctx.moveTo(fx, fy);
+          ctx.lineTo(tx, ty);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          const rippleR = cellPx * (0.14 + (prefersReduced ? 0.08 : (clock * 0.35) % 0.24));
+          const rippleAlpha = prefersReduced ? 0.45 : (1 - ((clock * 0.35) % 0.24) / 0.24) * 0.75;
+          ctx.strokeStyle = `rgba(255, 128, 146, ${rippleAlpha})`;
+          ctx.lineWidth = Math.max(1.5, cellPx * 0.022);
+          ctx.beginPath();
+          ctx.arc(fx, fy, rippleR, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // 11. Flying electric sparks
         const sparks = sparksRef.current;
         for (let i = sparks.length - 1; i >= 0; i--) {
           const sp = sparks[i];
@@ -453,8 +604,8 @@ export function LaserCanvas({
           }
           sp.x += sp.vx * dt;
           sp.y += sp.vy * dt;
-          sp.vx *= 0.91;
-          sp.vy *= 0.91;
+          sp.vx *= 0.92;
+          sp.vy *= 0.92;
           const alpha = 1 - sp.life / sp.maxLife;
           ctx.globalAlpha = alpha;
           ctx.fillStyle = sp.color;

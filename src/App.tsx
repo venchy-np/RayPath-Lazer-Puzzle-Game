@@ -4,10 +4,16 @@ import { LevelSelect } from './components/LevelSelect';
 import { SettingsModal, TutorialModal, VictoryModal } from './components/Overlays';
 import { TitleScreen } from './components/TitleScreen';
 import { soundEngine } from './game/audio';
+import { nextFilterColor } from './game/colors';
 import {
+  analyzeNearMiss,
+  buildEffectiveLevel,
   calculateStars,
+  createInitialFilters,
   createInitialMirrors,
-  isValidMove,
+  findOneHintTarget,
+  getUnplacedTrayItems,
+  isPlaceableCell,
   simulateLaser,
 } from './game/engine';
 import { getLevelById, LEVELS } from './game/levels';
@@ -25,9 +31,13 @@ import {
 import { TUTORIALS } from './game/tutorials';
 import {
   cellKey,
+  FilterMap,
   GameSettings,
+  HintTarget,
   MirrorMap,
+  NearMissInfo,
   oppositeOrientation,
+  PlacedItemMap,
   SavedProgress,
   SimulationResult,
   TutorialId,
@@ -35,11 +45,20 @@ import {
 
 type Screen = 'title' | 'levels' | 'playing';
 
+interface HistoryEntry {
+  mirrors: MirrorMap;
+  filters: FilterMap;
+  placed: PlacedItemMap;
+}
+
 interface VictorySnapshot {
   levelId: number;
   stars: number;
   moves: number;
   parMoves: number;
+  streak: number;
+  isNewBest: boolean;
+  nextChapterTitle?: string;
 }
 
 export default function App() {
@@ -77,13 +96,21 @@ export default function App() {
   );
 
   const [mirrors, setMirrors] = useState<MirrorMap>(() => createInitialMirrors(level));
-  const [history, setHistory] = useState<MirrorMap[]>([]);
+  const [filters, setFilters] = useState<FilterMap>(() => createInitialFilters(level));
+  const [placed, setPlaced] = useState<PlacedItemMap>({});
+  const [selectedTrayItemId, setSelectedTrayItemId] = useState<string | null>(null);
+  const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [moves, setMoves] = useState(0);
 
   const [simulation, setSimulation] = useState<SimulationResult | null>(null);
   const [simTime, setSimTime] = useState(0);
   const [isFiring, setIsFiring] = useState(false);
-  const [feedbackText, setFeedbackText] = useState<string | null>(null);
+  const [liveEditTick, setLiveEditTick] = useState(0);
+  const [nearMiss, setNearMiss] = useState<NearMissInfo | null>(null);
+  const [hintTarget, setHintTarget] = useState<HintTarget | null>(null);
+  const [missesOnLevel, setMissesOnLevel] = useState(0);
+  const [victoryBurst, setVictoryBurst] = useState(false);
+  const [sessionStreak, setSessionStreak] = useState(0);
 
   const [activeTutorial, setActiveTutorial] = useState<TutorialId | null>(null);
   const [victory, setVictory] = useState<VictorySnapshot | null>(null);
@@ -93,46 +120,171 @@ export default function App() {
   const firedEventsRef = useRef<Set<number>>(new Set());
   const targetLockCountRef = useRef(0);
   const completionTimerRef = useRef<number | null>(null);
+  const starTimersRef = useRef<number[]>([]);
 
-  // Sync audio preferences
   useEffect(() => {
     soundEngine.setEnabled(settings.sound);
+    soundEngine.setVolume(settings.volume);
+    soundEngine.setButtonSounds(settings.buttonSounds);
+    soundEngine.setMusicEnabled(settings.music);
+    soundEngine.setMusicVolume(settings.musicVolume);
     soundEngine.setHaptics(settings.haptics);
-  }, [settings.sound, settings.haptics]);
+  }, [
+    settings.sound,
+    settings.volume,
+    settings.buttonSounds,
+    settings.music,
+    settings.musicVolume,
+    settings.haptics,
+  ]);
 
-  // Mirror state machine to body dataset for clean state tracking
   useEffect(() => {
-    if (victory) {
-      document.body.dataset.state = 'gameover';
-    } else if (screen === 'playing') {
-      document.body.dataset.state = 'playing';
-    } else {
-      document.body.dataset.state = 'title';
-    }
+    const unlock = () => soundEngine.unlockAndStartMusic();
+    const onVisibility = () => soundEngine.setTabHidden(document.hidden);
+    window.addEventListener('pointerdown', unlock, { once: true, passive: true });
+    window.addEventListener('keydown', unlock, { once: true });
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+      document.removeEventListener('visibilitychange', onVisibility);
+      soundEngine.stopMusicLoop(false);
+    };
+  }, []);
+
+  useEffect(() => {
+    const onPointerClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      const btn = target?.closest('button');
+      if (!btn || btn.disabled) return;
+      if (btn.getAttribute('data-sound') === 'custom') return;
+      if (btn.getAttribute('data-testid')?.startsWith('mirror-')) return;
+      if (btn.getAttribute('data-testid')?.startsWith('filter-')) return;
+      soundEngine.playButtonTap();
+    };
+    document.addEventListener('click', onPointerClick, true);
+    return () => document.removeEventListener('click', onPointerClick, true);
+  }, []);
+
+  useEffect(() => {
+    if (victory) document.body.dataset.state = 'gameover';
+    else if (screen === 'playing') document.body.dataset.state = 'playing';
+    else document.body.dataset.state = 'title';
   }, [screen, victory]);
+
+  const clearStarTimers = useCallback(() => {
+    for (const id of starTimersRef.current) window.clearTimeout(id);
+    starTimersRef.current = [];
+  }, []);
+
+  const clearCompletionTimer = useCallback(() => {
+    if (completionTimerRef.current !== null) {
+      window.clearTimeout(completionTimerRef.current);
+      completionTimerRef.current = null;
+    }
+  }, []);
 
   const stopBeam = useCallback(() => {
     if (rafRef.current !== null) {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
     }
-    if (completionTimerRef.current !== null) {
-      window.clearTimeout(completionTimerRef.current);
-      completionTimerRef.current = null;
-    }
+    clearCompletionTimer();
+    clearStarTimers();
     setIsFiring(false);
     setSimulation(null);
     setSimTime(0);
-    setFeedbackText(null);
-  }, []);
+    setNearMiss(null);
+    setVictoryBurst(false);
+  }, [clearCompletionTimer, clearStarTimers]);
+
+  const triggerVictory = useCallback(
+    (finalMoves: number) => {
+      clearCompletionTimer();
+      clearStarTimers();
+      const stars = calculateStars(finalMoves, level.parMoves);
+      const prevEntry = progress.levels[level.id];
+      const isNewBest =
+        !prevEntry ||
+        stars > prevEntry.bestStars ||
+        (stars === prevEntry.bestStars && finalMoves < prevEntry.bestMoves);
+      const nextStreak = sessionStreak + 1;
+      const nextLevel = getLevelById(level.id + 1);
+
+      setSessionStreak(nextStreak);
+      setVictoryBurst(true);
+      setHintTarget(null);
+      setNearMiss(null);
+      const updated = recordLevelCompletion(progress, level.id, stars, finalMoves);
+      setProgress(updated);
+      soundEngine.playLevelComplete(nextStreak >= 2);
+
+      completionTimerRef.current = window.setTimeout(() => {
+        setVictory({
+          levelId: level.id,
+          stars,
+          moves: finalMoves,
+          parMoves: level.parMoves,
+          streak: nextStreak,
+          isNewBest,
+          nextChapterTitle: nextLevel?.chapterTitle,
+        });
+        for (let s = 0; s < stars; s++) {
+          const t = window.setTimeout(() => soundEngine.playStarPop(s), (s + 1) * 115);
+          starTimersRef.current.push(t);
+        }
+      }, 640);
+    },
+    [clearCompletionTimer, clearStarTimers, level.id, level.parMoves, progress, sessionStreak]
+  );
+
+  /**
+   * Live beam rerouting: keeps the beam lit and immediately updates the optical path
+   * whenever a mirror rotates, filter cycles, or tray item is placed/moved/returned!
+   */
+  const rerouteLiveBeam = useCallback(
+    (
+      nextMirrors: MirrorMap,
+      nextFilters: FilterMap,
+      nextPlaced: PlacedItemMap,
+      nextMoves: number
+    ) => {
+      if (!isFiring) return;
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      clearCompletionTimer();
+      setVictoryBurst(false);
+
+      const eff = buildEffectiveLevel(level, nextPlaced);
+      const nextSim = simulateLaser(eff, nextMirrors, nextFilters);
+      const unplaced = getUnplacedTrayItems(level, nextPlaced).length;
+      setSimulation(nextSim);
+      setSimTime(nextSim.totalDuration + 0.01);
+      setLiveEditTick((t) => t + 1);
+
+      if (nextSim.solved) {
+        triggerVictory(nextMoves);
+      } else {
+        setNearMiss(analyzeNearMiss(eff, nextSim, unplaced));
+      }
+    },
+    [clearCompletionTimer, isFiring, level, triggerVictory]
+  );
 
   const loadLevel = useCallback(
     (id: number, showAutoTutorial = true) => {
       const target = getLevelById(id) ?? LEVELS[0];
       stopBeam();
       setVictory(null);
+      setHintTarget(null);
+      setMissesOnLevel(0);
+      setSelectedTrayItemId(null);
       setCurrentLevelId(target.id);
       setMirrors(createInitialMirrors(target));
+      setFilters(createInitialFilters(target));
+      setPlaced({});
       setHistory([]);
       setMoves(0);
       setScreen('playing');
@@ -150,7 +302,6 @@ export default function App() {
     [progress.seenTutorials, stopBeam]
   );
 
-  // Show Level 1 tutorial if launched via ?autostart=1? No, skip modal on autostart so direct play works
   const handleStartFromTitle = useCallback(() => {
     const nextUnsolved =
       LEVELS.find((l) => l.id <= progress.unlockedLevel && !progress.levels[l.id])?.id ??
@@ -161,61 +312,223 @@ export default function App() {
   const handleToggleMirror = useCallback(
     (x: number, y: number) => {
       if (victory || activeTutorial || settingsOpen) return;
-      if (!isValidMove(level, x, y)) return;
+      const k = cellKey(x, y);
+      if (!mirrors[k]) return;
+      const preCell = level.cells.find((c) => c.x === x && c.y === y);
+      if (preCell?.kind === 'mirror' && preCell.fixed) return;
 
-      // Immediately clear active beam when player adjusts a mirror
-      if (simulation) {
-        stopBeam();
-      }
+      const nextMirrors: MirrorMap = { ...mirrors, [k]: oppositeOrientation(mirrors[k]) };
+      const nextMoves = moves + 1;
+      if (hintTarget?.key === k) setHintTarget(null);
+
+      setHistory((prev) => [...prev, { mirrors, filters, placed }]);
+      setMirrors(nextMirrors);
+      setMoves(nextMoves);
+      soundEngine.playMirrorRotate();
+      rerouteLiveBeam(nextMirrors, filters, placed, nextMoves);
+    },
+    [activeTutorial, filters, hintTarget, level.cells, mirrors, moves, placed, rerouteLiveBeam, settingsOpen, victory]
+  );
+
+  const handleCycleFilter = useCallback(
+    (x: number, y: number) => {
+      if (victory || activeTutorial || settingsOpen) return;
+      const k = cellKey(x, y);
+      if (!filters[k]) return;
+      const preCell = level.cells.find((c) => c.x === x && c.y === y);
+      if (preCell?.kind === 'filter' && preCell.fixed) return;
+
+      const nextFilters: FilterMap = { ...filters, [k]: nextFilterColor(filters[k]) };
+      const nextMoves = moves + 1;
+      if (hintTarget?.key === k) setHintTarget(null);
+
+      setHistory((prev) => [...prev, { mirrors, filters, placed }]);
+      setFilters(nextFilters);
+      setMoves(nextMoves);
+      soundEngine.playFilterCycle();
+      rerouteLiveBeam(mirrors, nextFilters, placed, nextMoves);
+    },
+    [activeTutorial, filters, hintTarget, level.cells, mirrors, moves, placed, rerouteLiveBeam, settingsOpen, victory]
+  );
+
+  const handlePlaceItem = useCallback(
+    (itemId: string, x: number, y: number) => {
+      if (victory || activeTutorial || settingsOpen) return;
+      const def = level.tray?.find((t) => t.id === itemId);
+      if (!def) return;
+      if (!isPlaceableCell(level, placed, x, y)) return;
+      if (Object.values(placed).some((p) => p.itemId === itemId)) return;
 
       const k = cellKey(x, y);
-      setHistory((prev) => [...prev, mirrors]);
-      setMirrors((prev) => ({
-        ...prev,
-        [k]: oppositeOrientation(prev[k]),
-      }));
-      setMoves((m) => m + 1);
-      soundEngine.playMirrorRotate();
+      const nextPlaced: PlacedItemMap = { ...placed, [k]: { itemId, x, y } };
+      const nextMirrors: MirrorMap =
+        def.kind === 'mirror' ? { ...mirrors, [k]: def.initial } : mirrors;
+      const nextFilters: FilterMap =
+        def.kind === 'filter' ? { ...filters, [k]: def.initialColor } : filters;
+      const nextMoves = moves + 1;
+
+      if (hintTarget?.kind === 'place' && hintTarget.itemId === itemId) {
+        setHintTarget(null);
+      }
+
+      setHistory((prev) => [...prev, { mirrors, filters, placed }]);
+      setPlaced(nextPlaced);
+      setMirrors(nextMirrors);
+      setFilters(nextFilters);
+      setMoves(nextMoves);
+      setSelectedTrayItemId(null);
+      soundEngine.playItemPlace();
+      rerouteLiveBeam(nextMirrors, nextFilters, nextPlaced, nextMoves);
     },
-    [activeTutorial, level, mirrors, settingsOpen, simulation, stopBeam, victory]
+    [activeTutorial, filters, hintTarget, level, mirrors, moves, placed, rerouteLiveBeam, settingsOpen, victory]
   );
+
+  const handleMovePlacedItem = useCallback(
+    (fromX: number, fromY: number, toX: number, toY: number) => {
+      if (victory || activeTutorial || settingsOpen) return;
+      const fromKey = cellKey(fromX, fromY);
+      const existing = placed[fromKey];
+      if (!existing) return;
+      if (!isPlaceableCell(level, placed, toX, toY)) return;
+
+      const toKey = cellKey(toX, toY);
+      const nextPlaced: PlacedItemMap = { ...placed };
+      delete nextPlaced[fromKey];
+      nextPlaced[toKey] = { itemId: existing.itemId, x: toX, y: toY };
+
+      const nextMirrors: MirrorMap = { ...mirrors };
+      if (nextMirrors[fromKey]) {
+        nextMirrors[toKey] = nextMirrors[fromKey];
+        delete nextMirrors[fromKey];
+      }
+      const nextFilters: FilterMap = { ...filters };
+      if (nextFilters[fromKey]) {
+        nextFilters[toKey] = nextFilters[fromKey];
+        delete nextFilters[fromKey];
+      }
+
+      setHistory((prev) => [...prev, { mirrors, filters, placed }]);
+      setPlaced(nextPlaced);
+      setMirrors(nextMirrors);
+      setFilters(nextFilters);
+      soundEngine.playItemPlace();
+      rerouteLiveBeam(nextMirrors, nextFilters, nextPlaced, moves);
+    },
+    [activeTutorial, filters, level, mirrors, moves, placed, rerouteLiveBeam, settingsOpen, victory]
+  );
+
+  const handleReturnPlacedItem = useCallback(
+    (x: number, y: number) => {
+      if (victory || activeTutorial || settingsOpen) return;
+      const k = cellKey(x, y);
+      if (!placed[k]) return;
+
+      const nextPlaced: PlacedItemMap = { ...placed };
+      delete nextPlaced[k];
+      const nextMirrors: MirrorMap = { ...mirrors };
+      delete nextMirrors[k];
+      const nextFilters: FilterMap = { ...filters };
+      delete nextFilters[k];
+
+      setHistory((prev) => [...prev, { mirrors, filters, placed }]);
+      setPlaced(nextPlaced);
+      setMirrors(nextMirrors);
+      setFilters(nextFilters);
+      soundEngine.playItemReturn();
+      rerouteLiveBeam(nextMirrors, nextFilters, nextPlaced, moves);
+    },
+    [activeTutorial, filters, mirrors, moves, placed, rerouteLiveBeam, settingsOpen, victory]
+  );
+
+  const handleReturnItemById = useCallback(
+    (itemId: string) => {
+      const found = Object.values(placed).find((p) => p.itemId === itemId);
+      if (found) handleReturnPlacedItem(found.x, found.y);
+    },
+    [handleReturnPlacedItem, placed]
+  );
+
+  const handleReturnAllPlaced = useCallback(() => {
+    if (victory || activeTutorial || settingsOpen) return;
+    if (Object.keys(placed).length === 0) return;
+
+    const nextMirrors = createInitialMirrors(level);
+    const nextFilters = createInitialFilters(level);
+    for (const [k, m] of Object.entries(mirrors)) {
+      if (!placed[k]) nextMirrors[k] = m;
+    }
+    for (const [k, f] of Object.entries(filters)) {
+      if (!placed[k]) nextFilters[k] = f;
+    }
+    setHistory((prev) => [...prev, { mirrors, filters, placed }]);
+    setPlaced({});
+    setMirrors(nextMirrors);
+    setFilters(nextFilters);
+    setSelectedTrayItemId(null);
+    soundEngine.playItemReturn();
+    rerouteLiveBeam(nextMirrors, nextFilters, {}, moves);
+  }, [activeTutorial, filters, level, mirrors, moves, placed, rerouteLiveBeam, settingsOpen, victory]);
 
   const handleUndo = useCallback(() => {
     if (history.length === 0 || victory) return;
-    if (simulation) {
-      stopBeam();
-    }
     const previous = history[history.length - 1];
+    const nextMoves = Math.max(0, moves - 1);
     setHistory((prev) => prev.slice(0, -1));
-    setMirrors(previous);
-    setMoves((m) => Math.max(0, m - 1));
+    setMirrors(previous.mirrors);
+    setFilters(previous.filters);
+    setPlaced(previous.placed);
+    setMoves(nextMoves);
+    setHintTarget(null);
+    setSelectedTrayItemId(null);
     soundEngine.playUndo();
-  }, [history, simulation, stopBeam, victory]);
+    rerouteLiveBeam(previous.mirrors, previous.filters, previous.placed, nextMoves);
+  }, [history, moves, rerouteLiveBeam, victory]);
 
   const handleReset = useCallback(() => {
-    if (victory) {
-      setVictory(null);
-    }
+    if (victory) setVictory(null);
     stopBeam();
+    setHintTarget(null);
+    setMissesOnLevel(0);
+    setSelectedTrayItemId(null);
     setMirrors(createInitialMirrors(level));
+    setFilters(createInitialFilters(level));
+    setPlaced({});
     setHistory([]);
     setMoves(0);
     soundEngine.playReset();
   }, [level, stopBeam, victory]);
 
+  const handleRequestHint = useCallback(() => {
+    if (victory || activeTutorial || settingsOpen) return;
+    const found = findOneHintTarget(level, mirrors, filters, placed);
+    if (found) {
+      setHintTarget(found);
+      setNearMiss(null);
+      if (found.kind === 'place' && found.itemId) {
+        setSelectedTrayItemId(found.itemId);
+      }
+      soundEngine.playHintPulse();
+    } else {
+      soundEngine.playButtonTap();
+    }
+  }, [activeTutorial, filters, level, mirrors, placed, settingsOpen, victory]);
+
   const handleFireLaser = useCallback(() => {
     if (victory || activeTutorial || settingsOpen) return;
     if (isFiring) {
       stopBeam();
+      soundEngine.playLaserOff();
       return;
     }
 
     stopBeam();
-    const sim = simulateLaser(level, mirrors);
+    const eff = buildEffectiveLevel(level, placed);
+    const sim = simulateLaser(eff, mirrors, filters);
+    const unplaced = getUnplacedTrayItems(level, placed).length;
     setSimulation(sim);
     setSimTime(0);
     setIsFiring(true);
-    setFeedbackText(null);
+    setNearMiss(null);
     firedEventsRef.current = new Set();
     targetLockCountRef.current = 0;
 
@@ -223,16 +536,19 @@ export default function App() {
 
     const speedMultiplier = settings.beamSpeed === 'fast' ? 1.85 : 1.0;
     const endTime = sim.totalDuration;
-    let lastTs = performance.now();
-    let elapsed = 0;
+    let lastTs: number | null = null;
+    let elapsed = 0.008;
+    setSimTime(elapsed);
 
     const step = (now: number) => {
-      const dt = Math.min((now - lastTs) / 1000, 0.05) * speedMultiplier;
+      const dt =
+        lastTs === null
+          ? 0.016 * speedMultiplier
+          : Math.max(0, Math.min((now - lastTs) / 1000, 0.05)) * speedMultiplier;
       lastTs = now;
       elapsed += dt;
       setSimTime(elapsed);
 
-      // Dispatch synced procedural sound events
       sim.events.forEach((ev, idx) => {
         if (!firedEventsRef.current.has(idx) && elapsed >= ev.time) {
           firedEventsRef.current.add(idx);
@@ -242,6 +558,12 @@ export default function App() {
             soundEngine.playAbsorberCharge();
           } else if (ev.kind === 'absorber-fire') {
             soundEngine.playAbsorberFire();
+          } else if (ev.kind === 'combiner-fire') {
+            soundEngine.playCombinerFire();
+          } else if (ev.kind === 'portal') {
+            soundEngine.playPortalWarp();
+          } else if (ev.kind === 'target-wrong-color') {
+            soundEngine.playWrongColor();
           } else if (ev.kind === 'target') {
             soundEngine.playTargetLock(targetLockCountRef.current);
             targetLockCountRef.current += 1;
@@ -254,24 +576,11 @@ export default function App() {
         rafRef.current = null;
 
         if (sim.solved) {
-          const stars = calculateStars(moves, level.parMoves);
-          const updated = recordLevelCompletion(progress, level.id, stars, moves);
-          setProgress(updated);
-          soundEngine.playLevelComplete();
-          completionTimerRef.current = window.setTimeout(() => {
-            setVictory({
-              levelId: level.id,
-              stars,
-              moves,
-              parMoves: level.parMoves,
-            });
-          }, 650);
+          triggerVictory(moves);
         } else {
           soundEngine.playMiss();
-          const remaining = sim.totalTargets - sim.activatedTargets.length;
-          setFeedbackText(
-            `${remaining} ${remaining === 1 ? 'target' : 'targets'} remaining`
-          );
+          setMissesOnLevel((c) => c + 1);
+          setNearMiss(analyzeNearMiss(eff, sim, unplaced));
         }
         return;
       }
@@ -282,26 +591,27 @@ export default function App() {
     rafRef.current = requestAnimationFrame(step);
   }, [
     activeTutorial,
+    filters,
     isFiring,
     level,
     mirrors,
     moves,
-    progress,
+    placed,
     settings.beamSpeed,
     settingsOpen,
     stopBeam,
+    triggerVictory,
     victory,
   ]);
 
-  // Cleanup animation frame on unmount
   useEffect(() => {
     return () => {
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
-      if (completionTimerRef.current !== null) clearTimeout(completionTimerRef.current);
+      clearCompletionTimer();
+      clearStarTimers();
     };
-  }, []);
+  }, [clearCompletionTimer, clearStarTimers]);
 
-  // Keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (settingsOpen) {
@@ -338,9 +648,9 @@ export default function App() {
       }
       if (screen === 'playing') {
         if (e.key === ' ') {
-          // Only trigger Play/Stop when a mirror button isn't actively focused with Space
           const active = document.activeElement;
-          if (active && active.getAttribute('data-testid')?.startsWith('mirror-')) {
+          const tid = active?.getAttribute('data-testid') ?? '';
+          if (tid.startsWith('mirror-') || tid.startsWith('filter-') || tid.startsWith('tray-')) {
             return;
           }
           e.preventDefault();
@@ -351,9 +661,16 @@ export default function App() {
         } else if (e.key === 'r' || e.key === 'R') {
           e.preventDefault();
           handleReset();
+        } else if (e.key === 'h' || e.key === 'H') {
+          e.preventDefault();
+          handleRequestHint();
         } else if (e.key === 'Escape') {
-          stopBeam();
-          setScreen('levels');
+          if (selectedTrayItemId) {
+            setSelectedTrayItemId(null);
+          } else {
+            stopBeam();
+            setScreen('levels');
+          }
         }
       }
     };
@@ -363,60 +680,54 @@ export default function App() {
   }, [
     activeTutorial,
     handleFireLaser,
+    handleRequestHint,
     handleReset,
     handleStartFromTitle,
     handleUndo,
     loadLevel,
     progress,
     screen,
+    selectedTrayItemId,
     settingsOpen,
     stopBeam,
     victory,
   ]);
 
-  const handleUpdateSettings = useCallback((next: GameSettings) => {
-    setSettings(next);
-    saveSettings(next);
-  }, []);
+  const handleUpdateSettings = useCallback(
+    (next: GameSettings) => {
+      const turningSoundOn = !settings.sound && next.sound;
+      setSettings(next);
+      saveSettings(next);
+      soundEngine.setEnabled(next.sound);
+      soundEngine.setVolume(next.volume);
+      soundEngine.setButtonSounds(next.buttonSounds);
+      soundEngine.setMusicEnabled(next.music);
+      soundEngine.setMusicVolume(next.musicVolume);
+      soundEngine.setHaptics(next.haptics);
+      if (turningSoundOn) soundEngine.playPreview();
+    },
+    [settings.sound]
+  );
 
   const handleOpenTutorialForCurrent = useCallback(() => {
     if (level.tutorialId) {
       setActiveTutorial(level.tutorialId);
-    } else if (level.id <= 3) {
-      setActiveTutorial('mirrors');
-    } else if (level.id <= 6) {
-      setActiveTutorial('obstacles');
     } else if (level.id <= 10) {
-      setActiveTutorial('absorber-charge');
-    } else if (level.id <= 15) {
-      setActiveTutorial('absorber-source');
+      setActiveTutorial(level.tray?.length ? 'placement' : 'mirrors');
     } else if (level.id <= 20) {
-      setActiveTutorial('circuits');
+      setActiveTutorial('obstacles');
+    } else if (level.id <= 30) {
+      setActiveTutorial('absorber-charge');
+    } else if (level.id <= 42) {
+      setActiveTutorial('filters');
+    } else if (level.id <= 54) {
+      setActiveTutorial('portals');
+    } else if (level.id <= 66) {
+      setActiveTutorial('overcharge');
     } else {
-      setActiveTutorial('fixed-mirrors');
+      setActiveTutorial('combiner');
     }
-  }, [level.id, level.tutorialId]);
-
-  const handleDismissTutorial = useCallback(() => {
-    if (activeTutorial) {
-      setProgress((prev) => markTutorialSeen(prev, activeTutorial));
-      setActiveTutorial(null);
-    }
-  }, [activeTutorial]);
-
-  const handleToggleSound = useCallback(() => {
-    handleUpdateSettings({ ...settings, sound: !settings.sound });
-  }, [handleUpdateSettings, settings]);
-
-  const handleResetTutorials = useCallback(() => {
-    setProgress((prev) => clearTutorialsSeen(prev));
-  }, []);
-
-  const handleResetProgress = useCallback(() => {
-    const fresh = resetAllProgress();
-    setProgress(fresh);
-    setCurrentLevelId(1);
-  }, []);
+  }, [level.id, level.tray, level.tutorialId]);
 
   const nextLevelId =
     LEVELS.find((l) => l.id <= progress.unlockedLevel && !progress.levels[l.id])?.id ??
@@ -447,14 +758,29 @@ export default function App() {
         <GameHud
           level={level}
           mirrors={mirrors}
+          filters={filters}
+          placed={placed}
+          selectedTrayItemId={selectedTrayItemId}
           moves={moves}
           canUndo={history.length > 0}
           simulation={simulation}
           simTime={simTime}
           isFiring={isFiring}
           soundEnabled={settings.sound}
-          feedbackText={feedbackText}
+          musicEnabled={settings.music}
+          nearMiss={nearMiss}
+          hintTarget={hintTarget}
+          hintSuggested={missesOnLevel >= 2 && !hintTarget}
+          victoryBurst={victoryBurst}
+          liveEditTick={liveEditTick}
           onToggleMirror={handleToggleMirror}
+          onCycleFilter={handleCycleFilter}
+          onSelectTrayItem={setSelectedTrayItemId}
+          onPlaceItem={handlePlaceItem}
+          onMovePlacedItem={handleMovePlacedItem}
+          onReturnPlacedItem={handleReturnPlacedItem}
+          onReturnItemById={handleReturnItemById}
+          onReturnAllPlaced={handleReturnAllPlaced}
           onPlayStop={handleFireLaser}
           onUndo={handleUndo}
           onReset={handleReset}
@@ -463,14 +789,19 @@ export default function App() {
             setScreen('levels');
           }}
           onOpenTutorial={handleOpenTutorialForCurrent}
-          onToggleSound={handleToggleSound}
+          onRequestHint={handleRequestHint}
+          onToggleSound={() => handleUpdateSettings({ ...settings, sound: !settings.sound })}
+          onToggleMusic={() => handleUpdateSettings({ ...settings, music: !settings.music })}
         />
       )}
 
       {activeTutorial && (
         <TutorialModal
           tutorial={TUTORIALS[activeTutorial]}
-          onDismiss={handleDismissTutorial}
+          onDismiss={() => {
+            setProgress((prev) => markTutorialSeen(prev, activeTutorial));
+            setActiveTutorial(null);
+          }}
         />
       )}
 
@@ -480,6 +811,9 @@ export default function App() {
           stars={victory.stars}
           moves={victory.moves}
           parMoves={victory.parMoves}
+          streak={victory.streak}
+          isNewBest={victory.isNewBest}
+          nextChapterTitle={victory.nextChapterTitle}
           onNext={() => loadLevel(victory.levelId + 1, true)}
           onReplay={() => loadLevel(victory.levelId, false)}
           onLevels={() => {
@@ -494,8 +828,14 @@ export default function App() {
         <SettingsModal
           settings={settings}
           onUpdateSettings={handleUpdateSettings}
-          onResetTutorials={handleResetTutorials}
-          onResetProgress={handleResetProgress}
+          onTestSound={() => soundEngine.playPreview()}
+          onResetTutorials={() => setProgress((prev) => clearTutorialsSeen(prev))}
+          onResetProgress={() => {
+            const fresh = resetAllProgress();
+            setProgress(fresh);
+            setSessionStreak(0);
+            setCurrentLevelId(1);
+          }}
           onClose={() => setSettingsOpen(false)}
         />
       )}

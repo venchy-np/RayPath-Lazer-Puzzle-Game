@@ -118,12 +118,69 @@ export function TutorialDiagram({ id }: TutorialDiagramProps) {
             <path d="M 42 56 L 130 56 L 130 22" fill="none" stroke="#00E5FF" strokeWidth="7" strokeOpacity="0.22" strokeLinecap="round" strokeLinejoin="round" />
             <path d="M 42 56 L 130 56 L 130 22" fill="none" stroke="#00E5FF" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" strokeDasharray="12 12" className="animate-tutorial-dash" filter="url(#tut-glow-cyan)" />
             <circle cx="30" cy="56" r="10" fill="#1D2636" stroke="#00E5FF" strokeWidth="1.5" />
-            {/* Minimal pinned fixed mirror blade (no square plate) */}
             <line x1="115" y1="71" x2="145" y2="41" stroke="#00E5FF" strokeWidth="6" strokeOpacity="0.35" strokeLinecap="round" />
             <line x1="115" y1="71" x2="145" y2="41" stroke="#D1E1F5" strokeWidth="4" strokeLinecap="round" />
             <circle cx="115" cy="71" r="3.5" fill="#242E40" stroke="#9BB0CF" strokeWidth="1.3" />
             <circle cx="145" cy="41" r="3.5" fill="#242E40" stroke="#9BB0CF" strokeWidth="1.3" />
             <polygon points="130,10 140,20 130,30 120,20" fill="#00E5FF" fillOpacity="0.38" stroke="#FFFFFF" strokeWidth="1.5" filter="url(#tut-glow-cyan)" />
+          </g>
+        )}
+
+        {id === 'filters' && (
+          <g>
+            <path d="M 38 56 L 122 56" fill="none" stroke="#00E5FF" strokeWidth="3" strokeLinecap="round" filter="url(#tut-glow-cyan)" />
+            <path d="M 138 56 L 210 56" fill="none" stroke="#FF3B5C" strokeWidth="3" strokeLinecap="round" />
+            <circle cx="28" cy="56" r="10" fill="#1D2636" stroke="#00E5FF" strokeWidth="1.5" />
+            <circle cx="130" cy="56" r="15" fill="#FF3B5C" fillOpacity="0.24" stroke="#FFA8B7" strokeWidth="1.8" />
+            <circle cx="130" cy="56" r="5" fill="#FF3B5C" stroke="#FFFFFF" strokeWidth="1" />
+            <polygon points="214,44 226,56 214,68 202,56" fill="#FF3B5C" fillOpacity="0.38" stroke="#FFA8B7" strokeWidth="1.5" />
+          </g>
+        )}
+
+        {id === 'portals' && (
+          <g>
+            <path d="M 36 56 L 86 56" fill="none" stroke="#00E5FF" strokeWidth="3" strokeLinecap="round" filter="url(#tut-glow-cyan)" />
+            <path d="M 186 56 L 228 56" fill="none" stroke="#00E5FF" strokeWidth="3" strokeLinecap="round" filter="url(#tut-glow-cyan)" />
+            <circle cx="26" cy="56" r="9" fill="#1D2636" stroke="#00E5FF" strokeWidth="1.5" />
+            <circle cx="98" cy="56" r="16" fill="none" stroke="#A855F7" strokeWidth="2.4" strokeDasharray="7 5" />
+            <circle cx="98" cy="56" r="8" fill="#A855F7" fillOpacity="0.6" />
+            <circle cx="174" cy="56" r="16" fill="none" stroke="#A855F7" strokeWidth="2.4" strokeDasharray="7 5" />
+            <circle cx="174" cy="56" r="8" fill="#A855F7" fillOpacity="0.6" />
+            <path d="M 118 42 Q 136 22 154 42" fill="none" stroke="#E2C2FF" strokeWidth="1.2" strokeDasharray="4 4" />
+            <polygon points="232,46 242,56 232,66 222,56" fill="#00E5FF" fillOpacity="0.36" stroke="#FFFFFF" strokeWidth="1.4" />
+          </g>
+        )}
+
+        {id === 'overcharge' && (
+          <g>
+            <path d="M 42 56 L 114 56" fill="none" stroke="#00E5FF" strokeWidth="2.8" strokeLinecap="round" filter="url(#tut-glow-cyan)" />
+            <path d="M 132 16 L 132 38" fill="none" stroke="#00E5FF" strokeWidth="2.8" strokeLinecap="round" filter="url(#tut-glow-cyan)" />
+            <path d="M 150 56 L 210 56" fill="none" stroke="#FFAE2B" strokeWidth="3.2" strokeLinecap="round" filter="url(#tut-glow-amber)" />
+            <circle cx="132" cy="56" r="18" fill="#1E180D" stroke="#FFAE2B" strokeWidth="1.8" />
+            <circle cx="132" cy="43" r="3" fill="#FFD86B" />
+            <circle cx="132" cy="69" r="3" fill="#FFD86B" />
+            <circle cx="132" cy="56" r="5.5" fill="#FFFFFF" />
+            <polygon points="216,45 227,56 216,67 205,56" fill="#FFAE2B" fillOpacity="0.4" stroke="#FFFFFF" strokeWidth="1.4" />
+          </g>
+        )}
+
+        {id === 'combiner' && (
+          <g>
+            <path d="M 42 56 L 114 56" fill="none" stroke="#FF3B5C" strokeWidth="2.8" strokeLinecap="round" />
+            <path d="M 130 16 L 130 38" fill="none" stroke="#3B82FF" strokeWidth="2.8" strokeLinecap="round" />
+            <path d="M 148 56 L 208 56" fill="none" stroke="#C05BFF" strokeWidth="3.2" strokeLinecap="round" />
+            <polygon points="122,38 138,38 148,48 148,64 138,74 122,74 112,64 112,48" fill="#1A152B" stroke="#D699FF" strokeWidth="1.8" />
+            <circle cx="130" cy="56" r="6" fill="#C05BFF" stroke="#FFFFFF" strokeWidth="1.2" />
+            <polygon points="214,45 225,56 214,67 203,56" fill="#C05BFF" fillOpacity="0.45" stroke="#E6BDFF" strokeWidth="1.5" />
+          </g>
+        )}
+
+        {id === 'placement' && (
+          <g>
+            <circle cx="130" cy="56" r="21" fill="rgba(0,229,255,0.08)" stroke="#7DF6FF" strokeWidth="1.6" strokeDasharray="5 4" />
+            <line x1="115" y1="71" x2="145" y2="41" stroke="#CFE4FA" strokeWidth="4" strokeLinecap="round" />
+            <path d="M 130 96 L 130 80" fill="none" stroke="#7DF6FF" strokeWidth="1.8" strokeLinecap="round" />
+            <polyline points="124,85 130,78 136,85" fill="none" stroke="#7DF6FF" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
           </g>
         )}
       </svg>

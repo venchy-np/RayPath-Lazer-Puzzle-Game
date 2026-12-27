@@ -12,6 +12,10 @@ export const DEFAULT_PROGRESS: SavedProgress = {
 
 export const DEFAULT_SETTINGS: GameSettings = {
   sound: true,
+  volume: 0.8,
+  music: true,
+  musicVolume: 0.45,
+  buttonSounds: true,
   beamSpeed: 'normal',
   haptics: true,
 };
@@ -97,8 +101,21 @@ export function loadSettings(): GameSettings {
     const raw = window.localStorage.getItem(SETTINGS_KEY);
     if (!raw) return DEFAULT_SETTINGS;
     const parsed = JSON.parse(raw) as Partial<GameSettings>;
+    const rawVolume = typeof parsed.volume === 'number' && Number.isFinite(parsed.volume)
+      ? Math.max(0, Math.min(1, parsed.volume))
+      : DEFAULT_SETTINGS.volume;
+    const rawMusicVolume = typeof parsed.musicVolume === 'number' && Number.isFinite(parsed.musicVolume)
+      ? Math.max(0, Math.min(1, parsed.musicVolume))
+      : DEFAULT_SETTINGS.musicVolume;
     return {
       sound: typeof parsed.sound === 'boolean' ? parsed.sound : true,
+      volume: rawVolume,
+      music: typeof parsed.music === 'boolean' ? parsed.music : DEFAULT_SETTINGS.music,
+      musicVolume: rawMusicVolume,
+      buttonSounds:
+        typeof parsed.buttonSounds === 'boolean'
+          ? parsed.buttonSounds
+          : DEFAULT_SETTINGS.buttonSounds,
       beamSpeed: parsed.beamSpeed === 'fast' ? 'fast' : 'normal',
       haptics: typeof parsed.haptics === 'boolean' ? parsed.haptics : true,
     };

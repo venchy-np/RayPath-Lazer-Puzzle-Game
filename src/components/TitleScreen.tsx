@@ -15,7 +15,7 @@ interface TitleScreenProps {
 
 const SHOWCASE_LEVEL: LevelDef = {
   id: 0,
-  chapter: 'chain',
+  chapter: 'absorption',
   chapterTitle: 'Showcase',
   size: 5,
   parMoves: 0,
@@ -81,57 +81,47 @@ export function TitleScreen({
       <div className="relative z-10 w-full max-w-5xl grid grid-cols-1 lg:grid-cols-[1fr_minmax(340px,430px)] gap-10 lg:gap-16 items-center">
         {/* Brand & Actions */}
         <div className="flex flex-col items-center lg:items-start text-center lg:text-left order-1">
-          {/* Bespoke LASER lockup with electric cyan plasma line */}
-          <div className="mb-4" aria-label="LASER">
-            <svg
-              viewBox="0 0 296 64"
-              className="w-[228px] sm:w-[274px] h-auto"
-              role="img"
-              aria-label="LASER"
-            >
-              <defs>
-                <filter id="title-beam-glow" x="-30%" y="-80%" width="160%" height="260%">
-                  <feGaussianBlur stdDeviation="3.2" result="b" />
-                  <feMerge>
-                    <feMergeNode in="b" />
-                    <feMergeNode in="SourceGraphic" />
-                  </feMerge>
-                </filter>
-                <linearGradient id="title-word-grad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#FFFFFF" />
-                  <stop offset="100%" stopColor="#C8D9EE" />
-                </linearGradient>
-              </defs>
-              {/* Luminous cyan underline beam */}
-              <line x1="2" y1="54" x2="112" y2="54" stroke="#00E5FF" strokeWidth="4.5" strokeOpacity="0.28" strokeLinecap="round" />
-              <line x1="2" y1="54" x2="112" y2="54" stroke="#00E5FF" strokeWidth="2.2" strokeLinecap="round" filter="url(#title-beam-glow)" />
-              <line x1="2" y1="54" x2="48" y2="54" stroke="#FFFFFF" strokeWidth="1" strokeLinecap="round" />
-              <circle cx="114" cy="54" r="2.6" fill="#FFFFFF" filter="url(#title-beam-glow)" />
-              <text
-                x="0"
-                y="40"
-                fill="url(#title-word-grad)"
-                fontFamily="Inter, sans-serif"
-                fontSize="46"
-                fontWeight="700"
-                letterSpacing="0.2em"
-              >
-                LASER
-              </text>
-            </svg>
+          {/* Raypath logo & typographic lockup */}
+          <div
+            className="mb-5 flex items-center gap-4 animate-rise-fade"
+            style={{ animationDelay: '30ms' }}
+            aria-label="Raypath : Laser Puzzle Game"
+          >
+            <div className="relative w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-[26%] overflow-hidden shrink-0 shadow-[0_12px_28px_rgba(0,0,0,0.6),0_0_24px_rgba(255,48,72,0.12)] transition-transform duration-300 hover:scale-[1.03]">
+              <img
+                src="/assets/aistudio/file_00000000ba5c921199b7a6cb83eb9f6e_1ba209a0.png"
+                alt="Raypath logo"
+                className="w-full h-full object-cover scale-[1.20] select-none pointer-events-none"
+                draggable={false}
+              />
+            </div>
+            <div className="flex flex-col items-start text-left">
+              <h1 className="text-[36px] sm:text-[42px] font-bold tracking-[-0.03em] leading-none text-[#F4F7FB]">
+                Raypath
+              </h1>
+              <span className="mt-1.5 text-[12px] sm:text-[13px] font-medium tracking-[0.14em] uppercase text-[#8D9DB8] leading-none">
+                Laser Puzzle Game
+              </span>
+            </div>
           </div>
 
-          <p className="text-[15px] leading-relaxed text-[#98A6BD] max-w-[32ch] mb-8">
+          <p
+            className="text-[15px] leading-relaxed text-[#98A6BD] max-w-[32ch] mb-8 animate-rise-fade"
+            style={{ animationDelay: '100ms' }}
+          >
             Bend electric light across optical mirrors. Charge fusion absorbers to spark chain reactions.
           </p>
 
           {/* Machined Menu Actions */}
-          <div className="w-full max-w-[276px] flex flex-col gap-3">
+          <div
+            className="w-full max-w-[276px] flex flex-col gap-3 animate-rise-fade"
+            style={{ animationDelay: '165ms' }}
+          >
             <button
               type="button"
               data-start="true"
               onClick={onPlay}
-              className="w-full h-12 rounded-xl btn-optical-primary font-semibold text-[15px] tracking-tight active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
+              className="w-full h-12 rounded-xl btn-optical-primary font-semibold text-[15px] tracking-tight hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.97] transition-all cursor-pointer whitespace-nowrap"
             >
               {completedLevels > 0 ? `Play Level ${nextLevelId}` : 'Play'}
             </button>
@@ -140,14 +130,14 @@ export function TitleScreen({
               <button
                 type="button"
                 onClick={onOpenLevels}
-                className="h-11 rounded-xl btn-optical-secondary font-medium text-[14px] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
+                className="h-11 rounded-xl btn-optical-secondary font-medium text-[14px] hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.97] transition-all cursor-pointer whitespace-nowrap"
               >
                 Levels
               </button>
               <button
                 type="button"
                 onClick={onOpenSettings}
-                className="h-11 rounded-xl btn-optical-secondary font-medium text-[14px] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
+                className="h-11 rounded-xl btn-optical-secondary font-medium text-[14px] hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.97] transition-all cursor-pointer whitespace-nowrap"
               >
                 Settings
               </button>
@@ -155,7 +145,10 @@ export function TitleScreen({
           </div>
 
           {/* Unboxed minimal progress summary */}
-          <div className="mt-7 flex items-center gap-2.5 text-[13px] text-[#73839E] tabular-nums">
+          <div
+            className="mt-7 flex items-center gap-2.5 text-[13px] text-[#73839E] tabular-nums animate-rise-fade"
+            style={{ animationDelay: '225ms' }}
+          >
             <span>{completedLevels} / {TOTAL_LEVELS} levels</span>
             <span aria-hidden="true">·</span>
             <span>{totalStars} / {TOTAL_POSSIBLE_STARS} stars</span>
@@ -163,7 +156,10 @@ export function TitleScreen({
         </div>
 
         {/* Live Animated Optical Plasma Centerpiece */}
-        <div className="w-full max-w-[320px] sm:max-w-[370px] lg:max-w-[430px] mx-auto order-2 pointer-events-none">
+        <div
+          className="w-full max-w-[320px] sm:max-w-[370px] lg:max-w-[430px] mx-auto order-2 pointer-events-none animate-board-enter"
+          style={{ animationDelay: '90ms' }}
+        >
           <BoardView
             level={SHOWCASE_LEVEL}
             mirrors={showcaseMirrors}
@@ -174,7 +170,10 @@ export function TitleScreen({
         </div>
       </div>
 
-      <p className="relative z-10 mt-10 text-[12px] text-[#4E5C75] tracking-wide hidden sm:block">
+      <p
+        className="relative z-10 mt-10 text-[12px] text-[#4E5C75] tracking-wide hidden sm:block animate-fade-in"
+        style={{ animationDelay: '290ms' }}
+      >
         Enter to play · Space to fire laser · Z to undo · R to reset
       </p>
     </main>
