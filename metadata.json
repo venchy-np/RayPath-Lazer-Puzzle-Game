@@ -1,0 +1,6 @@
+{
+  "name": "LASER",
+  "description": "A minimalist laser puzzle game where mirrors redirect beams and charged absorbers spark chain reactions across 30 handcrafted levels.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
