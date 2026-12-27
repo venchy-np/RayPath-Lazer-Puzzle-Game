@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { BEAM_PALETTES } from '../game/colors';
-import { ABSORBER_CHARGE_DURATION, COMBINER_CHARGE_DURATION } from '../game/engine';
+import { ABSORBER_CHARGE_DURATION, COMBINER_CHARGE_DURATION, reflectDir } from '../game/engine';
 import { BeamColor, cellKey, Dir, MirrorMap, NearMissInfo, SimulationResult } from '../game/types';
 
 interface LaserCanvasProps {
@@ -17,12 +17,28 @@ interface LaserCanvasProps {
 interface Spark {
   x: number;
   y: number;
+  prevX: number;
+  prevY: number;
   vx: number;
   vy: number;
   life: number;
   maxLife: number;
   color: string;
   size: number;
+  streak?: boolean;
+}
+
+interface DustMote {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  maxLife: number;
+  size: number;
+  phase: number;
+  twinkleSpeed: number;
+  colorRgb: string;
 }
 
 const DIR_ANGLE: Record<Dir, number> = {
@@ -97,6 +113,7 @@ export function LaserCanvas({
 }: LaserCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const sparksRef = useRef<Spark[]>([]);
+  const dustMotesRef = useRef<DustMote[]>([]);
   const lastFrameRef = useRef<number>(0);
   const lastSpawnSimRef = useRef<number>(-1);
   const victoryFiredRef = useRef<boolean>(false);
@@ -118,6 +135,7 @@ export function LaserCanvas({
   useEffect(() => {
     if (!simulation) {
       sparksRef.current = [];
+      dustMotesRef.current = [];
       lastSpawnSimRef.current = -1;
       victoryFiredRef.current = false;
     }
@@ -213,7 +231,8 @@ export function LaserCanvas({
         for (const seg of sim.segments) {
           if (seg.exitsGrid || tSim < seg.endTime) continue;
           const k = cellKey(Math.round(seg.toX), Math.round(seg.toY));
-          if (!currentMirrors[k]) continue;
+          const orient = currentMirrors[k];
+          if (!orient || reflectDir(seg.dir, orient) === null) continue;
           const list = mirrorIncoming.get(k) ?? [];
           list.push({
             dir: seg.dir,
@@ -224,33 +243,38 @@ export function LaserCanvas({
           mirrorIncoming.set(k, list);
         }
 
-        // 2. Reactive sparks at events
+        // 2. Reactive event burst sparks
         if (!prefersReduced && tSim !== lastSpawnSimRef.current) {
           const sparks = sparksRef.current;
-          if (sparks.length < 160) {
+          if (sparks.length < 220) {
             for (const ev of sim.events) {
               if (tSim >= ev.time && tSim - ev.time < 0.045) {
                 const pal = resolveSegPalette(ev.color, ev.sourceKind);
                 const burstCount =
                   ev.kind === 'absorber-fire' || ev.kind === 'combiner-fire'
-                    ? 14
+                    ? 16
                     : ev.kind === 'target' || ev.kind === 'portal'
-                      ? 10
+                      ? 12
                       : ev.kind === 'filter'
-                        ? 8
-                        : 5;
+                        ? 9
+                        : 6;
                 for (let b = 0; b < burstCount; b++) {
                   const angle = Math.random() * Math.PI * 2;
-                  const speed = (0.65 + Math.random() * 2.1) * cellPx;
+                  const speed = (0.7 + Math.random() * 2.2) * cellPx;
+                  const sx = (ev.x + 0.5) * cellPx;
+                  const sy = (ev.y + 0.5) * cellPx;
                   sparks.push({
-                    x: (ev.x + 0.5) * cellPx,
-                    y: (ev.y + 0.5) * cellPx,
+                    x: sx,
+                    y: sy,
+                    prevX: sx,
+                    prevY: sy,
                     vx: Math.cos(angle) * speed,
                     vy: Math.sin(angle) * speed,
                     life: 0,
-                    maxLife: 0.24 + Math.random() * 0.28,
+                    maxLife: 0.26 + Math.random() * 0.3,
                     color: ev.kind === 'target-wrong-color' ? '#FF758F' : pal.sparkHex,
                     size: (0.018 + Math.random() * 0.025) * cellPx,
+                    streak: true,
                   });
                 }
               }
@@ -258,6 +282,19 @@ export function LaserCanvas({
           }
           lastSpawnSimRef.current = tSim;
         }
+
+        // Collect active visible segments for continuous dust motes & streaming beam sparks
+        const activeSegments: Array<{
+          x1: number;
+          y1: number;
+          x2: number;
+          y2: number;
+          dx: number;
+          dy: number;
+          len: number;
+          progress: number;
+          pal: ReturnType<typeof resolveSegPalette>;
+        }> = [];
 
         // 3. Flowing sci-fi electric plasma beams
         for (let idx = 0; idx < sim.segments.length; idx++) {
@@ -279,6 +316,7 @@ export function LaserCanvas({
           if (len < 1) continue;
 
           const pal = resolveSegPalette(seg.color, seg.sourceKind);
+          activeSegments.push({ x1, y1, x2, y2, dx, dy, len, progress, pal });
           const breath = prefersReduced ? 1 : 0.92 + Math.sin(clock * 14 + idx) * 0.08;
 
           // Wide atmospheric aura
@@ -365,7 +403,7 @@ export function LaserCanvas({
           if (!orient) continue;
           const cx = (mx + 0.5) * cellPx;
           const cy = (my + 0.5) * cellPx;
-          const bladeAngle = orient === '/' ? -Math.PI / 4 : Math.PI / 4;
+          const bladeAngle = orient === 'NW' || orient === 'SE' ? -Math.PI / 4 : Math.PI / 4;
           const bx = Math.cos(bladeAngle);
           const by = Math.sin(bladeAngle);
 
@@ -400,7 +438,7 @@ export function LaserCanvas({
             ctx.fill();
 
             const halfLen = cellPx * 0.34;
-            const faceOff = cellPx * 0.035;
+            const faceOff = cellPx * 0.024;
             const sx1 = -bx * halfLen + nx * faceOff;
             const sy1 = -by * halfLen + ny * faceOff;
             const sx2 = bx * halfLen + nx * faceOff;
@@ -543,15 +581,20 @@ export function LaserCanvas({
             for (let b = 0; b < 22; b++) {
               const angle = (b / 22) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
               const speed = (1.1 + Math.random() * 2.8) * cellPx;
+              const sx = (tx + 0.5) * cellPx;
+              const sy = (ty + 0.5) * cellPx;
               sparks.push({
-                x: (tx + 0.5) * cellPx,
-                y: (ty + 0.5) * cellPx,
+                x: sx,
+                y: sy,
+                prevX: sx,
+                prevY: sy,
                 vx: Math.cos(angle) * speed,
                 vy: Math.sin(angle) * speed,
                 life: 0,
                 maxLife: 0.55 + Math.random() * 0.38,
                 color: b % 3 === 0 ? '#FFFFFF' : b % 2 === 0 ? targetHex : '#FFD166',
                 size: (0.022 + Math.random() * 0.032) * cellPx,
+                streak: true,
               });
             }
           }
@@ -593,7 +636,129 @@ export function LaserCanvas({
           ctx.restore();
         }
 
-        // 11. Flying electric sparks
+        // 10b. Spawn continuous glowing sparks & drifting luminous dust motes along active optical beams
+        if (!prefersReduced && activeSegments.length > 0) {
+          const sparks = sparksRef.current;
+          const motes = dustMotesRef.current;
+
+          // Gentle ambient optical dust motes floating inside & around active beam corridors
+          const targetMotes = Math.min(96, activeSegments.length * 14);
+          if (motes.length < targetMotes) {
+            const spawns = Math.min(3, targetMotes - motes.length);
+            for (let m = 0; m < spawns; m++) {
+              const seg = activeSegments[Math.floor(Math.random() * activeSegments.length)];
+              const ux = seg.dx / seg.len;
+              const uy = seg.dy / seg.len;
+              const px = -uy;
+              const py = ux;
+              const along = Math.random();
+              const lateral = (Math.random() - 0.5) * cellPx * 0.38;
+              const driftSpeed = (0.08 + Math.random() * 0.24) * cellPx;
+              const lateralDrift = (Math.random() - 0.5) * 0.14 * cellPx;
+              motes.push({
+                x: seg.x1 + seg.dx * along + px * lateral,
+                y: seg.y1 + seg.dy * along + py * lateral,
+                vx: ux * driftSpeed + px * lateralDrift,
+                vy: uy * driftSpeed + py * lateralDrift,
+                life: 0,
+                maxLife: 0.95 + Math.random() * 1.4,
+                size: (0.015 + Math.random() * 0.024) * cellPx,
+                phase: Math.random() * Math.PI * 2,
+                twinkleSpeed: 3.5 + Math.random() * 4.5,
+                colorRgb: seg.pal.rgb,
+              });
+            }
+          }
+
+          // Streaming glowing micro-sparks along active beams & spearhead tips
+          if (sparks.length < 220) {
+            const streamBudget = Math.min(4, Math.max(1, Math.ceil(activeSegments.length * 0.45)));
+            for (let s = 0; s < streamBudget; s++) {
+              const seg = activeSegments[Math.floor(Math.random() * activeSegments.length)];
+              const ux = seg.dx / seg.len;
+              const uy = seg.dy / seg.len;
+              const px = -uy;
+              const py = ux;
+              const atTip = seg.progress < 1 && Math.random() < 0.55;
+              const along = atTip ? 1 : Math.random();
+              const lateral = (Math.random() - 0.5) * cellPx * 0.08;
+              const sx = seg.x1 + seg.dx * along + px * lateral;
+              const sy = seg.y1 + seg.dy * along + py * lateral;
+              const fwdSpeed = (atTip ? 0.55 + Math.random() * 1.15 : 0.85 + Math.random() * 1.85) * cellPx;
+              const sideSpeed = (Math.random() - 0.5) * (atTip ? 1.5 : 0.75) * cellPx;
+              sparks.push({
+                x: sx,
+                y: sy,
+                prevX: sx,
+                prevY: sy,
+                vx: ux * fwdSpeed + px * sideSpeed,
+                vy: uy * fwdSpeed + py * sideSpeed,
+                life: 0,
+                maxLife: 0.22 + Math.random() * 0.28,
+                color: Math.random() < 0.28 ? '#FFFFFF' : seg.pal.sparkHex,
+                size: (0.013 + Math.random() * 0.018) * cellPx,
+                streak: true,
+              });
+            }
+
+            // Subtle reflection sparks from active mirror vertices
+            for (const [k, hits] of mirrorIncoming.entries()) {
+              if (Math.random() > 0.35 || hits.length === 0) continue;
+              const [mx, my] = k.split(',').map(Number);
+              const hit = hits[0];
+              const pal = resolveSegPalette(hit.color, hit.sourceKind);
+              const angle = Math.random() * Math.PI * 2;
+              const speed = (0.45 + Math.random() * 1.25) * cellPx;
+              const sx = (mx + 0.5) * cellPx;
+              const sy = (my + 0.5) * cellPx;
+              sparks.push({
+                x: sx,
+                y: sy,
+                prevX: sx,
+                prevY: sy,
+                vx: Math.cos(angle) * speed,
+                vy: Math.sin(angle) * speed,
+                life: 0,
+                maxLife: 0.22 + Math.random() * 0.22,
+                color: Math.random() < 0.3 ? '#FFFFFF' : pal.sparkHex,
+                size: (0.014 + Math.random() * 0.018) * cellPx,
+                streak: true,
+              });
+            }
+          }
+        }
+
+        // 11. Render drifting luminous dust motes
+        const motes = dustMotesRef.current;
+        for (let i = motes.length - 1; i >= 0; i--) {
+          const mote = motes[i];
+          mote.life += dt;
+          if (mote.life >= mote.maxLife) {
+            motes.splice(i, 1);
+            continue;
+          }
+          const tLife = mote.life / mote.maxLife;
+          const env = Math.sin(Math.PI * tLife);
+          const twinkle = 0.55 + 0.45 * Math.sin(clock * mote.twinkleSpeed + mote.phase);
+          const wobble = Math.sin(clock * 2.4 + mote.phase) * cellPx * 0.08 * dt;
+          mote.x += mote.vx * dt + wobble;
+          mote.y += mote.vy * dt - Math.cos(clock * 2.1 + mote.phase) * cellPx * 0.06 * dt;
+
+          const alpha = env * twinkle * 0.78;
+          if (alpha <= 0.02) continue;
+
+          const haloR = mote.size * 3.1;
+          const mGrad = ctx.createRadialGradient(mote.x, mote.y, 0, mote.x, mote.y, haloR);
+          mGrad.addColorStop(0, `rgba(255, 255, 255, ${alpha})`);
+          mGrad.addColorStop(0.32, `rgba(${mote.colorRgb}, ${alpha * 0.72})`);
+          mGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          ctx.fillStyle = mGrad;
+          ctx.beginPath();
+          ctx.arc(mote.x, mote.y, haloR, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // 12. Flying glowing electric sparks
         const sparks = sparksRef.current;
         for (let i = sparks.length - 1; i >= 0; i--) {
           const sp = sparks[i];
@@ -602,15 +767,25 @@ export function LaserCanvas({
             sparks.splice(i, 1);
             continue;
           }
+          sp.prevX = sp.x;
+          sp.prevY = sp.y;
           sp.x += sp.vx * dt;
           sp.y += sp.vy * dt;
           sp.vx *= 0.92;
           sp.vy *= 0.92;
           const alpha = 1 - sp.life / sp.maxLife;
           ctx.globalAlpha = alpha;
+          if (sp.streak) {
+            ctx.strokeStyle = sp.color;
+            ctx.lineWidth = Math.max(1, sp.size * (0.55 + alpha * 0.65));
+            ctx.beginPath();
+            ctx.moveTo(sp.prevX, sp.prevY);
+            ctx.lineTo(sp.x, sp.y);
+            ctx.stroke();
+          }
           ctx.fillStyle = sp.color;
           ctx.beginPath();
-          ctx.arc(sp.x, sp.y, sp.size * (0.4 + alpha * 0.8), 0, Math.PI * 2);
+          ctx.arc(sp.x, sp.y, sp.size * (0.42 + alpha * 0.72), 0, Math.PI * 2);
           ctx.fill();
         }
         ctx.globalAlpha = 1;

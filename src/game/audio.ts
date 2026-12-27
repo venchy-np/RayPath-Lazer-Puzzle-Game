@@ -14,31 +14,32 @@ interface ChordVoicing {
   arp: number[];
 }
 
-// Serene, mind-refreshing maj9/min9 ambient progression (Hz)
+// Warm, comforting, uplifting Cmaj9 -> Fmaj9 -> G6 -> Fmaj9 ambient progression (Hz)
+// Major-key add9/6 voicings keep the atmosphere peaceful, sunlit, and comforting.
 const AMBIENT_PROGRESSION: ChordVoicing[] = [
   {
-    // Fmaj9
-    bass: 87.31,
-    pad: [174.61, 220.0, 261.63, 329.63, 392.0],
-    arp: [523.25, 659.25, 783.99, 659.25, 523.25, 440.0, 659.25, 783.99],
+    // Cmaj9 (warm grounded home)
+    bass: 130.81, // C3
+    pad: [196.0, 246.94, 261.63, 293.66, 329.63], // G3 B3 C4 D4 E4
+    arp: [523.25, 587.33, 659.25, 783.99, 659.25, 587.33, 523.25, 783.99],
   },
   {
-    // Am9
-    bass: 110.0,
-    pad: [164.81, 220.0, 246.94, 329.63, 392.0],
-    arp: [493.88, 659.25, 783.99, 987.77, 783.99, 659.25, 523.25, 659.25],
+    // Fmaj9 (warm comforting lift)
+    bass: 87.31, // F2
+    pad: [174.61, 220.0, 261.63, 329.63, 392.0], // F3 A3 C4 E4 G4
+    arp: [440.0, 523.25, 659.25, 783.99, 659.25, 523.25, 440.0, 587.33],
   },
   {
-    // Dm9
-    bass: 73.42,
-    pad: [146.83, 220.0, 261.63, 329.63, 349.23],
-    arp: [523.25, 659.25, 698.46, 880.0, 698.46, 659.25, 523.25, 440.0],
+    // G6add9 (open peaceful warmth)
+    bass: 98.0, // G2
+    pad: [196.0, 246.94, 293.66, 329.63, 440.0], // G3 B3 D4 E4 A4
+    arp: [587.33, 659.25, 783.99, 880.0, 783.99, 659.25, 587.33, 493.88],
   },
   {
-    // Cmaj9
-    bass: 65.41,
-    pad: [130.81, 196.0, 246.94, 293.66, 329.63],
-    arp: [493.88, 587.33, 659.25, 783.99, 659.25, 587.33, 493.88, 392.0],
+    // Fmaj9 -> C gentle cadence
+    bass: 110.0, // A2 warm major-6 color underneath F/C
+    pad: [174.61, 220.0, 261.63, 329.63, 392.0], // F3 A3 C4 E4 G4
+    arp: [523.25, 659.25, 783.99, 880.0, 783.99, 659.25, 587.33, 523.25],
   },
 ];
 
@@ -126,20 +127,20 @@ class LaserAudioEngine {
       this.musicGain.gain.value = this.musicEnabled ? this.musicVolume * 0.65 : 0;
       this.musicGain.connect(this.ctx.destination);
 
-      // Gentle atmospheric low-pass + dotted-eighth ping-pong feel delay
+      // Silky warm low-pass + soft ambient echo
       this.musicFilter = this.ctx.createBiquadFilter();
       this.musicFilter.type = 'lowpass';
-      this.musicFilter.frequency.value = 1850;
-      this.musicFilter.Q.value = 0.6;
+      this.musicFilter.frequency.value = 1280;
+      this.musicFilter.Q.value = 0.5;
       this.musicFilter.connect(this.musicGain);
 
       this.musicDelay = this.ctx.createDelay(1.2);
-      this.musicDelay.delayTime.value = 0.42;
+      this.musicDelay.delayTime.value = 0.38;
       const delayFb = this.ctx.createGain();
-      delayFb.gain.value = 0.36;
+      delayFb.gain.value = 0.32;
       const delayFilter = this.ctx.createBiquadFilter();
       delayFilter.type = 'lowpass';
-      delayFilter.frequency.value = 1400;
+      delayFilter.frequency.value = 1050;
 
       this.musicDelay.connect(delayFilter);
       delayFilter.connect(delayFb);
@@ -178,40 +179,39 @@ class LaserAudioEngine {
     this.musicRunning = true;
     this.musicGain.gain.setTargetAtTime(this.musicVolume * 0.65, ctx.currentTime, 0.25);
 
-    // Schedule evolving ambient pad chord every 7.2s
+    // Schedule overlapping warm comforting felt-pad chords every 6.0s (7.6s crossfade envelope)
     const playPadChord = () => {
       if (!this.musicRunning || !this.musicEnabled || !this.ctx || !this.musicFilter) return;
       const chord = AMBIENT_PROGRESSION[this.chordIndex % AMBIENT_PROGRESSION.length];
       this.chordIndex += 1;
       const now = this.ctx.currentTime;
-      const chordDur = 8.4;
+      const chordDur = 7.6;
 
-      // Soft warm sub-bass anchor
+      // Cozy rounded warm bass anchor
       const sub = this.ctx.createOscillator();
       const subG = this.ctx.createGain();
       sub.type = 'sine';
       sub.frequency.setValueAtTime(chord.bass, now);
       subG.gain.setValueAtTime(0.0001, now);
-      subG.gain.linearRampToValueAtTime(0.075, now + 1.8);
-      subG.gain.linearRampToValueAtTime(0.055, now + 5.8);
+      subG.gain.linearRampToValueAtTime(0.068, now + 1.8);
+      subG.gain.linearRampToValueAtTime(0.052, now + 4.8);
       subG.gain.exponentialRampToValueAtTime(0.0001, now + chordDur);
       sub.connect(subG);
       subG.connect(this.musicFilter);
       sub.start(now);
-      sub.stop(now + chordDur + 0.1);
+      sub.stop(now + chordDur + 0.12);
 
-      // Airy detuned sine+triangle pad voices
+      // Warm sine-pad voices with gentle 2nd harmonic warmth (zero cold/harsh edges)
       chord.pad.forEach((freq, idx) => {
         if (!this.ctx || !this.musicFilter) return;
         const osc = this.ctx.createOscillator();
         const g = this.ctx.createGain();
-        osc.type = idx % 2 === 0 ? 'sine' : 'triangle';
-        // Subtle detuning creates a wide breathing chorus feel
-        osc.frequency.setValueAtTime(freq * (1 + (idx - 2) * 0.0018), now);
-        const peak = idx === 0 ? 0.042 : idx < 3 ? 0.032 : 0.022;
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq * (1 + (idx - 2) * 0.0014), now);
+        const peak = idx === 0 ? 0.044 : idx < 3 ? 0.034 : 0.024;
         g.gain.setValueAtTime(0.0001, now);
-        g.gain.linearRampToValueAtTime(peak, now + 2.2 + idx * 0.15);
-        g.gain.linearRampToValueAtTime(peak * 0.72, now + 5.6);
+        g.gain.linearRampToValueAtTime(peak, now + 1.9 + idx * 0.14);
+        g.gain.linearRampToValueAtTime(peak * 0.76, now + 4.8);
         g.gain.exponentialRampToValueAtTime(0.0001, now + chordDur);
         osc.connect(g);
         g.connect(this.musicFilter);
@@ -220,7 +220,7 @@ class LaserAudioEngine {
       });
     };
 
-    // Gentle crystalline glass-marimba arpeggio drifting above the pad
+    // Soft warm kalimba / felt-piano notes floating gently above the pad
     const playArpNote = () => {
       if (!this.musicRunning || !this.musicEnabled || !this.ctx || !this.musicFilter || !this.musicDelay) {
         return;
@@ -230,32 +230,44 @@ class LaserAudioEngine {
       const freq = chord.arp[this.arpIndex % chord.arp.length];
       this.arpIndex += 1;
 
-      // Occasional airy rest keeps the melody mind-fresh and non-repetitive
-      if (Math.random() > 0.22) {
+      if (Math.random() > 0.18) {
         const now = this.ctx.currentTime;
         const osc = this.ctx.createOscillator();
         const g = this.ctx.createGain();
         osc.type = 'sine';
         osc.frequency.setValueAtTime(freq, now);
         g.gain.setValueAtTime(0.0001, now);
-        g.gain.linearRampToValueAtTime(0.044 + Math.random() * 0.012, now + 0.025);
-        g.gain.exponentialRampToValueAtTime(0.0001, now + 1.35);
+        // Soft felt attack (42ms) for a cozy, non-percussive acoustic warmth
+        g.gain.linearRampToValueAtTime(0.038 + Math.random() * 0.01, now + 0.042);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + 1.45);
 
         osc.connect(g);
         g.connect(this.musicFilter);
         g.connect(this.musicDelay);
         osc.start(now);
-        osc.stop(now + 1.45);
+        osc.stop(now + 1.55);
+
+        // Gentle warm octave bloom on soft pluck
+        const harm = this.ctx.createOscillator();
+        const hg = this.ctx.createGain();
+        harm.type = 'sine';
+        harm.frequency.setValueAtTime(freq * 2, now);
+        hg.gain.setValueAtTime(0.0001, now);
+        hg.gain.linearRampToValueAtTime(0.009, now + 0.03);
+        hg.gain.exponentialRampToValueAtTime(0.0001, now + 0.38);
+        harm.connect(hg);
+        hg.connect(this.musicFilter);
+        harm.start(now);
+        harm.stop(now + 0.42);
       }
 
-      // Slightly varied gentle pulse (~0.92s to ~1.35s)
-      const nextMs = Math.random() < 0.35 ? 1280 : 880;
+      const nextMs = Math.random() < 0.32 ? 1120 : 760;
       this.musicArpTimer = window.setTimeout(playArpNote, nextMs);
     };
 
     playPadChord();
-    this.musicChordTimer = window.setInterval(playPadChord, 7200);
-    this.musicArpTimer = window.setTimeout(playArpNote, 750);
+    this.musicChordTimer = window.setInterval(playPadChord, 6000);
+    this.musicArpTimer = window.setTimeout(playArpNote, 650);
   }
 
   public stopMusicLoop(keepFlag = false): void {

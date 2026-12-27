@@ -41,8 +41,8 @@ import {
   HintTarget,
   MirrorMap,
   NearMissInfo,
-  oppositeOrientation,
   PlacedItemMap,
+  rotateMirrorCW,
   SavedProgress,
   SimulationResult,
   TutorialId,
@@ -332,7 +332,7 @@ export default function App() {
       const preCell = level.cells.find((c) => c.x === x && c.y === y);
       if (preCell?.kind === 'mirror' && preCell.fixed) return;
 
-      const nextMirrors: MirrorMap = { ...mirrors, [k]: oppositeOrientation(mirrors[k]) };
+      const nextMirrors: MirrorMap = { ...mirrors, [k]: rotateMirrorCW(mirrors[k]) };
       const nextMoves = moves + 1;
       if (hintTarget?.key === k) setHintTarget(null);
 

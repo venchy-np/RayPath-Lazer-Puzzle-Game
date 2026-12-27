@@ -34,6 +34,13 @@ export function getDragAccentColor(item: TrayItemDef): string {
   return getPortalPalette(item.pairId).main;
 }
 
+const TRAY_MIRROR_ANGLE: Record<'NW' | 'NE' | 'SE' | 'SW', number> = {
+  NW: -45,
+  NE: 45,
+  SE: 135,
+  SW: 225,
+};
+
 export function TrayIcon({
   item,
   className = 'w-8 h-8',
@@ -42,13 +49,42 @@ export function TrayIcon({
   className?: string;
 }) {
   if (item.kind === 'mirror') {
-    const angle = item.initial === '/' ? -45 : 45;
+    const angle = TRAY_MIRROR_ANGLE[item.initial];
     return (
       <svg viewBox="-0.5 -0.5 1 1" className={className} aria-hidden="true">
-        <circle cx="0" cy="0" r="0.33" fill="none" stroke="rgba(145, 175, 225, 0.22)" strokeWidth="0.022" />
         <g transform={`rotate(${angle})`}>
-          <rect x="-0.31" y="-0.062" width="0.62" height="0.124" rx="0.062" fill="#CFE4FA" stroke="#FFFFFF" strokeWidth="0.02" />
-          <line x1="-0.23" y1="-0.015" x2="0.23" y2="-0.015" stroke="#FFFFFF" strokeWidth="0.028" strokeLinecap="round" />
+          {/* Machined slate triangle back housing */}
+          <polygon
+            points="-0.36,-0.015 0.36,-0.015 0,0.345"
+            fill="#1D2738"
+            stroke="#586F94"
+            strokeWidth="0.03"
+            strokeLinejoin="round"
+          />
+          <polygon
+            points="-0.2,0.065 0.2,0.065 0,0.265"
+            fill="#0F1521"
+            stroke="#364761"
+            strokeWidth="0.016"
+            strokeLinejoin="round"
+          />
+          {/* Beveled silver-glass reflective hypotenuse */}
+          <polygon
+            points="-0.36,-0.032 0.36,-0.032 0.27,0.065 -0.27,0.065"
+            fill="#D8EAFC"
+            stroke="#FFFFFF"
+            strokeWidth="0.022"
+            strokeLinejoin="round"
+          />
+          <line
+            x1="-0.29"
+            y1="-0.008"
+            x2="0.29"
+            y2="-0.008"
+            stroke="#FFFFFF"
+            strokeWidth="0.026"
+            strokeLinecap="round"
+          />
         </g>
       </svg>
     );
@@ -58,9 +94,37 @@ export function TrayIcon({
     const pal = BEAM_PALETTES[item.initialColor];
     return (
       <svg viewBox="-0.5 -0.5 1 1" className={className} aria-hidden="true">
-        <circle cx="0" cy="0" r="0.29" fill={pal.hex} fillOpacity="0.28" stroke={pal.brightHex} strokeWidth="0.042" />
-        <line x1="-0.11" y1="-0.11" x2="0.11" y2="0.11" stroke="#FFFFFF" strokeOpacity="0.68" strokeWidth="0.036" strokeLinecap="round" />
-        <circle cx="0" cy="0" r="0.095" fill={pal.hex} stroke="#FFFFFF" strokeWidth="0.022" />
+        <rect
+          x="-0.145"
+          y="-0.39"
+          width="0.29"
+          height="0.78"
+          rx="0.028"
+          fill={pal.hex}
+          fillOpacity="0.24"
+          stroke={pal.brightHex}
+          strokeWidth="0.034"
+        />
+        <line
+          x1="-0.085"
+          y1="-0.24"
+          x2="0.085"
+          y2="-0.04"
+          stroke="#FFFFFF"
+          strokeOpacity="0.48"
+          strokeWidth="0.026"
+          strokeLinecap="round"
+        />
+        <line
+          x1="-0.065"
+          y1="0.08"
+          x2="0.075"
+          y2="0.24"
+          stroke="#FFFFFF"
+          strokeOpacity="0.28"
+          strokeWidth="0.02"
+          strokeLinecap="round"
+        />
       </svg>
     );
   }

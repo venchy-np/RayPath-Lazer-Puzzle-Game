@@ -53,14 +53,13 @@
     radial-gradient(circle at 82% 76%, rgba(255, 160, 40, 0.045) 0%, transparent 42%);
 }
 
-/* Subtle fading engineering blueprint grid behind screens */
+/* Clean gridless ambient vignette behind screens */
 .optical-grid-bg {
-  background-image:
-    linear-gradient(to right, rgba(120, 150, 200, 0.045) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(120, 150, 200, 0.045) 1px, transparent 1px);
-  background-size: 44px 44px;
-  mask-image: radial-gradient(ellipse 75% 70% at 50% 50%, black 20%, transparent 80%);
-  -webkit-mask-image: radial-gradient(ellipse 75% 70% at 50% 50%, black 20%, transparent 80%);
+  background-image: radial-gradient(
+    ellipse 70% 60% at 50% 45%,
+    rgba(0, 210, 255, 0.035) 0%,
+    transparent 75%
+  );
 }
 
 /* Machined anodized aluminum optical chassis */

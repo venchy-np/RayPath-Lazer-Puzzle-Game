@@ -6,43 +6,51 @@ import {
   LevelCell,
   LevelDef,
   MirrorOrientation,
+  mirrorRotationDistance,
+  PortalCell,
+  rotateMirrorCCW,
   SolutionPlacement,
   TrayItemDef,
   TutorialId,
 } from './types';
+import { mixBeamColors } from './colors';
+
+type SlashMirror = '/' | '\\';
+type RawMirrorCell = { x: number; y: number; kind: 'mirror'; initial: SlashMirror; fixed?: boolean };
+type RawCell = Exclude<LevelCell, { kind: 'mirror' }> | RawMirrorCell;
 
 /* ==================== Compact Optical Cell Builders ==================== */
-const E = (x: number, y: number, dir: Dir, color?: BeamColor): LevelCell =>
+const E = (x: number, y: number, dir: Dir, color?: BeamColor): RawCell =>
   color ? { x, y, kind: 'emitter', dir, color } : { x, y, kind: 'emitter', dir };
-const M = (x: number, y: number, initial: MirrorOrientation): LevelCell => ({
+const M = (x: number, y: number, initial: SlashMirror): RawCell => ({
   x,
   y,
   kind: 'mirror',
   initial,
 });
-const F = (x: number, y: number, initial: MirrorOrientation): LevelCell => ({
+const F = (x: number, y: number, initial: SlashMirror): RawCell => ({
   x,
   y,
   kind: 'mirror',
   initial,
   fixed: true,
 });
-const T = (x: number, y: number, requiredColor?: BeamColor): LevelCell =>
+const T = (x: number, y: number, requiredColor?: BeamColor): RawCell =>
   requiredColor ? { x, y, kind: 'target', requiredColor } : { x, y, kind: 'target' };
-const O = (x: number, y: number): LevelCell => ({ x, y, kind: 'obstacle' });
-const A = (x: number, y: number, emitDirs: Dir[], requiredHits?: number): LevelCell =>
+const O = (x: number, y: number): RawCell => ({ x, y, kind: 'obstacle' });
+const A = (x: number, y: number, emitDirs: Dir[], requiredHits?: number): RawCell =>
   requiredHits && requiredHits > 1
     ? { x, y, kind: 'absorber', emitDirs, requiredHits }
     : { x, y, kind: 'absorber', emitDirs };
-const FL = (x: number, y: number, initialColor: FilterColor, fixed?: boolean): LevelCell =>
+const FL = (x: number, y: number, initialColor: FilterColor, fixed?: boolean): RawCell =>
   fixed
     ? { x, y, kind: 'filter', initialColor, fixed: true }
     : { x, y, kind: 'filter', initialColor };
-const C = (x: number, y: number, emitDirs: Dir[], requiredHits?: number): LevelCell =>
+const C = (x: number, y: number, emitDirs: Dir[], requiredHits?: number): RawCell =>
   requiredHits && requiredHits > 2
     ? { x, y, kind: 'combiner', emitDirs, requiredHits }
     : { x, y, kind: 'combiner', emitDirs };
-const P = (x: number, y: number, pairId: string): LevelCell => ({
+const P = (x: number, y: number, pairId: string): RawCell => ({
   x,
   y,
   kind: 'portal',
@@ -78,18 +86,18 @@ function transformDir(dir: Dir, rot: number, flipX: boolean): Dir {
   return d;
 }
 
-function transformMirror(o: MirrorOrientation, rot: number, flipX: boolean): MirrorOrientation {
+function transformMirror(o: SlashMirror, rot: number, flipX: boolean): SlashMirror {
   const flips = (flipX ? 1 : 0) + (rot % 2 === 1 ? 1 : 0);
   if (flips % 2 === 1) return o === '/' ? '\\' : '/';
   return o;
 }
 
 function transformCells(
-  cells: LevelCell[],
+  cells: RawCell[],
   size: number,
   rot: number,
   flipX: boolean
-): LevelCell[] {
+): RawCell[] {
   return cells.map((cell) => {
     const p = transformCoord(cell.x, cell.y, size, rot, flipX);
     if (cell.kind === 'emitter') {
@@ -152,8 +160,125 @@ function transformSolutionFilters(
   return out;
 }
 
-function flipOrientation(o: MirrorOrientation): MirrorOrientation {
+function flipOrientation(o: SlashMirror): SlashMirror {
   return o === '/' ? '\\' : '/';
+}
+
+const SLASH_DIR_DELTA: Record<Dir, { dx: number; dy: number }> = {
+  N: { dx: 0, dy: -1 },
+  E: { dx: 1, dy: 0 },
+  S: { dx: 0, dy: 1 },
+  W: { dx: -1, dy: 0 },
+};
+
+function reflectSlash(dir: Dir, slash: SlashMirror): Dir {
+  if (slash === '/') {
+    return dir === 'E' ? 'N' : dir === 'N' ? 'E' : dir === 'W' ? 'S' : 'W';
+  }
+  return dir === 'E' ? 'S' : dir === 'S' ? 'E' : dir === 'W' ? 'N' : 'W';
+}
+
+function resolveQuad(slash: SlashMirror, inDir: Dir | undefined): MirrorOrientation {
+  if (slash === '/') {
+    return inDir === 'E' || inDir === 'S' ? 'NW' : inDir === 'W' || inDir === 'N' ? 'SE' : 'NW';
+  }
+  return inDir === 'W' || inDir === 'S' ? 'NE' : inDir === 'E' || inDir === 'N' ? 'SW' : 'NE';
+}
+
+function traceSolvedMirrorIncomingDirs(spec: RawSpec): Record<string, Dir> {
+  const solSet = new Set(spec.solution);
+  const grid = new Map<string, RawCell>();
+  const portalPairs = new Map<string, PortalCell[]>();
+  const queue: Array<{ x: number; y: number; dir: Dir; color: BeamColor; originKey: string; wave: number }> = [];
+
+  for (const c of spec.cells) {
+    const k = `${c.x},${c.y}`;
+    grid.set(k, c);
+    if (c.kind === 'emitter') {
+      queue.push({ x: c.x, y: c.y, dir: c.dir, color: c.color ?? 'white', originKey: k, wave: 0 });
+    } else if (c.kind === 'portal') {
+      const list = portalPairs.get(c.pairId) ?? [];
+      list.push(c);
+      portalPairs.set(c.pairId, list);
+    }
+  }
+
+  const incoming: Record<string, Dir> = {};
+  const visited = new Set<string>();
+  const absSigs = new Map<string, Set<string>>();
+  const firedAbs = new Set<string>();
+  const combSigs = new Map<string, Map<string, BeamColor>>();
+  const firedComb = new Set<string>();
+
+  while (queue.length > 0) {
+    const ray = queue.shift()!;
+    if (ray.wave > 20) continue;
+    const sig = `${ray.x},${ray.y},${ray.dir},${ray.color}`;
+    if (visited.has(sig)) continue;
+    visited.add(sig);
+
+    const { dx, dy } = SLASH_DIR_DELTA[ray.dir];
+    let cx = ray.x;
+    let cy = ray.y;
+    let col = ray.color;
+
+    while (true) {
+      cx += dx;
+      cy += dy;
+      if (cx < 0 || cx >= spec.size || cy < 0 || cy >= spec.size) break;
+      const k = `${cx},${cy}`;
+      const cell = grid.get(k);
+      if (!cell) continue;
+      if (cell.kind === 'target') continue;
+      if (cell.kind === 'obstacle' || cell.kind === 'emitter') break;
+      if (cell.kind === 'filter') {
+        col = spec.solutionFilters?.[k] ?? cell.initialColor;
+        continue;
+      }
+      if (cell.kind === 'portal') {
+        const peer = (portalPairs.get(cell.pairId) ?? []).find((p) => p.x !== cx || p.y !== cy);
+        if (peer) {
+          queue.push({ x: peer.x, y: peer.y, dir: ray.dir, color: col, originKey: `${peer.x},${peer.y}`, wave: ray.wave + 1 });
+        }
+        break;
+      }
+      if (cell.kind === 'mirror') {
+        if (!incoming[k]) incoming[k] = ray.dir;
+        const solvedSlash = solSet.has(k) ? flipOrientation(cell.initial) : cell.initial;
+        queue.push({ x: cx, y: cy, dir: reflectSlash(ray.dir, solvedSlash), color: col, originKey: k, wave: ray.wave });
+        break;
+      }
+      if (cell.kind === 'absorber') {
+        const req = cell.requiredHits ?? 1;
+        const set = absSigs.get(k) ?? new Set<string>();
+        set.add(`${ray.originKey}:${ray.dir}`);
+        absSigs.set(k, set);
+        if (!firedAbs.has(k) && set.size >= req) {
+          firedAbs.add(k);
+          for (const d of cell.emitDirs) {
+            queue.push({ x: cx, y: cy, dir: d, color: col, originKey: k, wave: ray.wave + 1 });
+          }
+        }
+        break;
+      }
+      if (cell.kind === 'combiner') {
+        const req = cell.requiredHits ?? 2;
+        const map = combSigs.get(k) ?? new Map<string, BeamColor>();
+        map.set(`${ray.originKey}:${ray.dir}`, col);
+        combSigs.set(k, map);
+        const cols = Array.from(map.values());
+        if (!firedComb.has(k) && cols.length >= req) {
+          firedComb.add(k);
+          const mixed = mixBeamColors(cols);
+          for (const d of cell.emitDirs) {
+            queue.push({ x: cx, y: cy, dir: d, color: mixed, originKey: k, wave: ray.wave + 1 });
+          }
+        }
+        break;
+      }
+    }
+  }
+  return incoming;
 }
 
 const COLOR_CYCLE: readonly FilterColor[] = ['red', 'blue', 'yellow'];
@@ -166,7 +291,7 @@ interface SpecOptions {
   tutorialId?: TutorialId;
   rot?: number;
   flipX?: boolean;
-  extra?: LevelCell[];
+  extra?: RawCell[];
   /** Number of removable optical pieces lifted into the player tray (auto-selected cleanly) */
   trayCount?: number;
   /** Prefer lifting specific cell coordinates into the tray ("x,y") */
@@ -178,7 +303,7 @@ interface RawSpec {
   chapter: ChapterId;
   chapterTitle: string;
   size: number;
-  cells: LevelCell[];
+  cells: RawCell[];
   solution: string[];
   solutionFilters?: Record<string, FilterColor>;
   trayCount: number;
@@ -191,7 +316,7 @@ function makeSpec(
   chapter: ChapterId,
   chapterTitle: string,
   size: number,
-  cells: LevelCell[],
+  cells: RawCell[],
   solution: string[],
   options?: SpecOptions
 ): RawSpec {
@@ -229,6 +354,7 @@ function makeSpec(
  */
 function finalizeLevel(spec: RawSpec, id: number): LevelDef {
   const solSet = new Set(spec.solution);
+  const solvedInDirs = traceSolvedMirrorIncomingDirs(spec);
   const trayKeys = new Set<string>();
 
   if (spec.trayKeys && spec.trayKeys.length > 0) {
@@ -244,8 +370,7 @@ function finalizeLevel(spec: RawSpec, id: number): LevelDef {
       return false;
     });
 
-    // Prioritize specialty piece first when present (filter/absorber/combiner/portal), then mirrors
-    const priority = (c: LevelCell): number => {
+    const priority = (c: RawCell): number => {
       if (c.kind === 'combiner') return 0;
       if (c.kind === 'absorber') return 1;
       if (c.kind === 'portal') return 2;
@@ -262,7 +387,7 @@ function finalizeLevel(spec: RawSpec, id: number): LevelDef {
   const boardCells: LevelCell[] = [];
   const tray: TrayItemDef[] = [];
   const solutionPlacements: SolutionPlacement[] = [];
-  const boardSolution: string[] = [];
+  const boardSolutionMirrors: Record<string, MirrorOrientation> = {};
   const boardFilters: Record<string, FilterColor> = {};
 
   let trayIdx = 1;
@@ -271,9 +396,11 @@ function finalizeLevel(spec: RawSpec, id: number): LevelDef {
     if (trayKeys.has(k)) {
       const itemId = `t${trayIdx++}`;
       if (c.kind === 'mirror' && !c.fixed) {
-        const solvedOrient = solSet.has(k) ? flipOrientation(c.initial) : c.initial;
-        tray.push({ id: itemId, kind: 'mirror', initial: c.initial });
-        solutionPlacements.push({ itemId, x: c.x, y: c.y, orientation: solvedOrient });
+        const solvedSlash = solSet.has(k) ? flipOrientation(c.initial) : c.initial;
+        const solvedQuad = resolveQuad(solvedSlash, solvedInDirs[k]);
+        const initialQuad = solSet.has(k) ? rotateMirrorCCW(solvedQuad) : solvedQuad;
+        tray.push({ id: itemId, kind: 'mirror', initial: initialQuad });
+        solutionPlacements.push({ itemId, x: c.x, y: c.y, orientation: solvedQuad });
       } else if (c.kind === 'filter' && !c.fixed) {
         const solvedColor = spec.solutionFilters?.[k] ?? c.initialColor;
         tray.push({ id: itemId, kind: 'filter', initialColor: c.initialColor });
@@ -297,22 +424,47 @@ function finalizeLevel(spec: RawSpec, id: number): LevelDef {
       } else if (c.kind === 'portal') {
         tray.push({ id: itemId, kind: 'portal', pairId: c.pairId });
         solutionPlacements.push({ itemId, x: c.x, y: c.y });
-      } else {
+      } else if (c.kind !== 'mirror') {
         boardCells.push(c);
       }
     } else {
-      boardCells.push(c);
-      if (solSet.has(k)) boardSolution.push(k);
-      if (spec.solutionFilters?.[k]) boardFilters[k] = spec.solutionFilters[k];
+      if (c.kind === 'mirror') {
+        const solvedSlash = solSet.has(k) ? flipOrientation(c.initial) : c.initial;
+        const solvedQuad = resolveQuad(solvedSlash, solvedInDirs[k]);
+        const initialQuad = c.fixed
+          ? solvedQuad
+          : solSet.has(k)
+            ? rotateMirrorCCW(solvedQuad)
+            : solvedQuad;
+        boardCells.push({
+          x: c.x,
+          y: c.y,
+          kind: 'mirror',
+          initial: initialQuad,
+          ...(c.fixed ? { fixed: true } : {}),
+        });
+        if (!c.fixed && initialQuad !== solvedQuad) {
+          boardSolutionMirrors[k] = solvedQuad;
+        }
+      } else {
+        boardCells.push(c);
+        if (spec.solutionFilters?.[k]) boardFilters[k] = spec.solutionFilters[k];
+      }
     }
   }
 
-  // Compute par moves cleanly: placements + mirror flips + filter cycle taps
-  let par = boardSolution.length + solutionPlacements.length;
+  // Compute par moves cleanly: placements + mirror CW rotations + filter cycle taps
+  let par = solutionPlacements.length;
+  for (const [k, targetOrient] of Object.entries(boardSolutionMirrors)) {
+    const mCell = boardCells.find((c) => c.kind === 'mirror' && `${c.x},${c.y}` === k);
+    if (mCell && mCell.kind === 'mirror' && !mCell.fixed) {
+      par += mirrorRotationDistance(mCell.initial, targetOrient);
+    }
+  }
   for (const sp of solutionPlacements) {
     const def = tray.find((t) => t.id === sp.itemId);
-    if (def?.kind === 'mirror' && sp.orientation && sp.orientation !== def.initial) {
-      par += 1;
+    if (def?.kind === 'mirror' && sp.orientation) {
+      par += mirrorRotationDistance(def.initial, sp.orientation);
     } else if (def?.kind === 'filter' && sp.filterColor && sp.filterColor !== def.initialColor) {
       par += filterTaps(def.initialColor, sp.filterColor);
     }
@@ -332,7 +484,7 @@ function finalizeLevel(spec: RawSpec, id: number): LevelDef {
     parMoves: Math.max(1, spec.parOverride ?? par),
     cells: boardCells,
     tray: tray.length > 0 ? tray : undefined,
-    solution: boardSolution.length > 0 ? boardSolution : undefined,
+    solutionMirrors: Object.keys(boardSolutionMirrors).length > 0 ? boardSolutionMirrors : undefined,
     solutionFilters: Object.keys(boardFilters).length > 0 ? boardFilters : undefined,
     solutionPlacements: solutionPlacements.length > 0 ? solutionPlacements : undefined,
     tutorialId: spec.tutorialId,

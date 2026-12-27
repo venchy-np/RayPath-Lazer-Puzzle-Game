@@ -30,13 +30,6 @@ export function TutorialDiagram({ id }: TutorialDiagramProps) {
           </filter>
         </defs>
 
-        <g stroke="#182030" strokeWidth="1">
-          <line x1="20" y1="56" x2="240" y2="56" />
-          <line x1="65" y1="14" x2="65" y2="98" />
-          <line x1="130" y1="14" x2="130" y2="98" />
-          <line x1="195" y1="14" x2="195" y2="98" />
-        </g>
-
         {id === 'mirrors' && (
           <g>
             <path d="M 42 56 L 130 56 L 130 22" fill="none" stroke="#00E5FF" strokeWidth="7" strokeOpacity="0.22" strokeLinecap="round" strokeLinejoin="round" />
@@ -46,10 +39,12 @@ export function TutorialDiagram({ id }: TutorialDiagramProps) {
             <path d="M 32 45 L 48 50 L 48 62 L 32 67 Z" fill="#1D2636" stroke="#4D6185" strokeWidth="1.4" strokeLinejoin="round" />
             <circle cx="30" cy="56" r="11" fill="#1D2636" stroke="#00E5FF" strokeWidth="1.5" />
             <circle cx="30" cy="56" r="4" fill="#FFFFFF" />
-            {/* Minimal floating mirror blade */}
-            <circle cx="130" cy="56" r="18" fill="none" stroke="#2D3C57" strokeWidth="1" />
-            <line x1="115" y1="71" x2="145" y2="41" stroke="#00E5FF" strokeWidth="7" strokeOpacity="0.35" strokeLinecap="round" />
-            <line x1="115" y1="71" x2="145" y2="41" stroke="#FFFFFF" strokeWidth="4.2" strokeLinecap="round" />
+            {/* One-sided right-triangle mirror (NW silver hypotenuse) */}
+            <g transform="translate(130, 56) rotate(-45)">
+              <polygon points="-22,-1 22,-1 0,21" fill="#1D2738" stroke="#586F94" strokeWidth="1.4" strokeLinejoin="round" />
+              <polygon points="-22,-2.2 22,-2.2 16,4 -16,4" fill="#E3F2FF" stroke="#FFFFFF" strokeWidth="1.1" strokeLinejoin="round" />
+              <line x1="-18" y1="-1" x2="18" y2="-1" stroke="#00E5FF" strokeWidth="2.4" strokeOpacity="0.65" strokeLinecap="round" />
+            </g>
             {/* Crystal prism target */}
             <polygon points="130,10 140,20 130,30 120,20" fill="#00E5FF" fillOpacity="0.4" stroke="#FFFFFF" strokeWidth="1.5" filter="url(#tut-glow-cyan)" />
             <circle cx="130" cy="20" r="2.8" fill="#FFFFFF" />
@@ -94,8 +89,11 @@ export function TutorialDiagram({ id }: TutorialDiagramProps) {
             <path d="M 128 56 L 185 56 L 185 24" fill="none" stroke="#FFAE2B" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" strokeDasharray="12 12" className="animate-tutorial-dash" filter="url(#tut-glow-amber)" />
             <circle cx="110" cy="56" r="17" fill="#291E0D" stroke="#FFAE2B" strokeWidth="2" filter="url(#tut-glow-amber)" />
             <circle cx="110" cy="56" r="6.5" fill="#FFFFFF" />
-            <line x1="172" y1="69" x2="198" y2="43" stroke="#FFAE2B" strokeWidth="6" strokeOpacity="0.4" strokeLinecap="round" />
-            <line x1="172" y1="69" x2="198" y2="43" stroke="#FFFFFF" strokeWidth="4" strokeLinecap="round" />
+            <g transform="translate(185, 56) rotate(-45)">
+              <polygon points="-19,-1 19,-1 0,18" fill="#1D2738" stroke="#586F94" strokeWidth="1.3" strokeLinejoin="round" />
+              <polygon points="-19,-2 19,-2 13,3.5 -13,3.5" fill="#FFF3D6" stroke="#FFFFFF" strokeWidth="1" strokeLinejoin="round" />
+              <line x1="-15" y1="-1" x2="15" y2="-1" stroke="#FFAE2B" strokeWidth="2.2" strokeOpacity="0.7" strokeLinecap="round" />
+            </g>
             <polygon points="185,11 195,21 185,31 175,21" fill="#FFAE2B" fillOpacity="0.42" stroke="#FFFFFF" strokeWidth="1.5" filter="url(#tut-glow-amber)" />
           </g>
         )}
@@ -118,10 +116,12 @@ export function TutorialDiagram({ id }: TutorialDiagramProps) {
             <path d="M 42 56 L 130 56 L 130 22" fill="none" stroke="#00E5FF" strokeWidth="7" strokeOpacity="0.22" strokeLinecap="round" strokeLinejoin="round" />
             <path d="M 42 56 L 130 56 L 130 22" fill="none" stroke="#00E5FF" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" strokeDasharray="12 12" className="animate-tutorial-dash" filter="url(#tut-glow-cyan)" />
             <circle cx="30" cy="56" r="10" fill="#1D2636" stroke="#00E5FF" strokeWidth="1.5" />
-            <line x1="115" y1="71" x2="145" y2="41" stroke="#00E5FF" strokeWidth="6" strokeOpacity="0.35" strokeLinecap="round" />
-            <line x1="115" y1="71" x2="145" y2="41" stroke="#D1E1F5" strokeWidth="4" strokeLinecap="round" />
-            <circle cx="115" cy="71" r="3.5" fill="#242E40" stroke="#9BB0CF" strokeWidth="1.3" />
-            <circle cx="145" cy="41" r="3.5" fill="#242E40" stroke="#9BB0CF" strokeWidth="1.3" />
+            <g transform="translate(130, 56) rotate(-45)">
+              <polygon points="-22,-1 22,-1 0,21" fill="#17202E" stroke="#586F94" strokeWidth="1.4" strokeLinejoin="round" />
+              <polygon points="-22,-2.2 22,-2.2 16,4 -16,4" fill="#D4E4F7" stroke="#E2EEFF" strokeWidth="1" strokeLinejoin="round" />
+              <circle cx="-18" cy="2" r="2.8" fill="#242E40" stroke="#9BB0CF" strokeWidth="1.1" />
+              <circle cx="18" cy="2" r="2.8" fill="#242E40" stroke="#9BB0CF" strokeWidth="1.1" />
+            </g>
             <polygon points="130,10 140,20 130,30 120,20" fill="#00E5FF" fillOpacity="0.38" stroke="#FFFFFF" strokeWidth="1.5" filter="url(#tut-glow-cyan)" />
           </g>
         )}
@@ -131,8 +131,10 @@ export function TutorialDiagram({ id }: TutorialDiagramProps) {
             <path d="M 38 56 L 122 56" fill="none" stroke="#00E5FF" strokeWidth="3" strokeLinecap="round" filter="url(#tut-glow-cyan)" />
             <path d="M 138 56 L 210 56" fill="none" stroke="#FF3B5C" strokeWidth="3" strokeLinecap="round" />
             <circle cx="28" cy="56" r="10" fill="#1D2636" stroke="#00E5FF" strokeWidth="1.5" />
-            <circle cx="130" cy="56" r="15" fill="#FF3B5C" fillOpacity="0.24" stroke="#FFA8B7" strokeWidth="1.8" />
-            <circle cx="130" cy="56" r="5" fill="#FF3B5C" stroke="#FFFFFF" strokeWidth="1" />
+            {/* Plain extended optical glass rectangle */}
+            <rect x="122" y="28" width="16" height="56" rx="2" fill="#FF3B5C" fillOpacity="0.24" stroke="#FFA8B7" strokeWidth="1.6" />
+            <line x1="125" y1="36" x2="135" y2="50" stroke="#FFFFFF" strokeOpacity="0.48" strokeWidth="1.4" strokeLinecap="round" />
+            <line x1="126" y1="60" x2="134" y2="73" stroke="#FFFFFF" strokeOpacity="0.26" strokeWidth="1.1" strokeLinecap="round" />
             <polygon points="214,44 226,56 214,68 202,56" fill="#FF3B5C" fillOpacity="0.38" stroke="#FFA8B7" strokeWidth="1.5" />
           </g>
         )}
@@ -177,10 +179,13 @@ export function TutorialDiagram({ id }: TutorialDiagramProps) {
 
         {id === 'placement' && (
           <g>
-            <circle cx="130" cy="56" r="21" fill="rgba(0,229,255,0.08)" stroke="#7DF6FF" strokeWidth="1.6" strokeDasharray="5 4" />
-            <line x1="115" y1="71" x2="145" y2="41" stroke="#CFE4FA" strokeWidth="4" strokeLinecap="round" />
-            <path d="M 130 96 L 130 80" fill="none" stroke="#7DF6FF" strokeWidth="1.8" strokeLinecap="round" />
-            <polyline points="124,85 130,78 136,85" fill="none" stroke="#7DF6FF" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+            <rect x="108" y="34" width="44" height="44" rx="10" fill="rgba(0,229,255,0.08)" stroke="#7DF6FF" strokeWidth="1.6" strokeDasharray="5 4" />
+            <g transform="translate(130, 56) rotate(-45)">
+              <polygon points="-19,-1 19,-1 0,18" fill="#1D2738" stroke="#586F94" strokeWidth="1.3" strokeLinejoin="round" />
+              <polygon points="-19,-2 19,-2 13,3.5 -13,3.5" fill="#CFE4FA" stroke="#FFFFFF" strokeWidth="1" strokeLinejoin="round" />
+            </g>
+            <path d="M 130 98 L 130 83" fill="none" stroke="#7DF6FF" strokeWidth="1.8" strokeLinecap="round" />
+            <polyline points="124,88 130,81 136,88" fill="none" stroke="#7DF6FF" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
           </g>
         )}
       </svg>

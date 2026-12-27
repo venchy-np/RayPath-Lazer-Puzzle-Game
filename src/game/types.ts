@@ -1,11 +1,15 @@
 export type Dir = 'N' | 'E' | 'S' | 'W';
 
 /**
- * Mirror orientation:
- * '/'  reflects E->N, N->E, W->S, S->W
- * '\\' reflects E->S, S->E, W->N, N->W
+ * One-sided right-triangle mirror orientation (direction the reflective hypotenuse faces):
+ * 'NW' (-45 deg)  reflects E->N, S->W (back legs block W, N)
+ * 'NE' (+45 deg)  reflects W->N, S->E (back legs block E, N)
+ * 'SE' (+135 deg) reflects W->S, N->E (back legs block E, S)
+ * 'SW' (+225 deg) reflects E->S, N->W (back legs block W, S)
  */
-export type MirrorOrientation = '/' | '\\';
+export type MirrorOrientation = 'NW' | 'NE' | 'SE' | 'SW';
+
+export const MIRROR_CYCLE: readonly MirrorOrientation[] = ['NW', 'NE', 'SE', 'SW'];
 
 export type FilterColor = 'red' | 'blue' | 'yellow';
 export type BeamColor = 'white' | 'red' | 'blue' | 'yellow' | 'purple' | 'orange' | 'green';
@@ -155,7 +159,9 @@ export interface LevelDef {
   cells: LevelCell[];
   /** Optional player-placeable items held in the optical tray at level start */
   tray?: TrayItemDef[];
-  /** Mirror toggle keys ("x,y") for pre-placed mirrors in verified solution */
+  /** Mirror target orientations ("x,y" -> MirrorOrientation) for pre-placed mirrors in verified solution */
+  solutionMirrors?: Record<string, MirrorOrientation>;
+  /** Legacy mirror toggle keys ("x,y") */
   solution?: string[];
   /** Target filter colors ("x,y" -> FilterColor) for pre-placed filters in verified solution */
   solutionFilters?: Record<string, FilterColor>;
@@ -218,6 +224,7 @@ export interface ActivationEvent {
   time: number;
   sourceKind: BeamSourceKind;
   color: BeamColor;
+  blockedByMirror?: boolean;
 }
 
 export interface SimulationResult {
@@ -301,6 +308,18 @@ export function cellKey(x: number, y: number): string {
   return `${x},${y}`;
 }
 
-export function oppositeOrientation(o: MirrorOrientation): MirrorOrientation {
-  return o === '/' ? '\\' : '/';
+export function rotateMirrorCW(o: MirrorOrientation): MirrorOrientation {
+  const idx = MIRROR_CYCLE.indexOf(o);
+  return MIRROR_CYCLE[(idx + 1) % 4];
+}
+
+export function rotateMirrorCCW(o: MirrorOrientation): MirrorOrientation {
+  const idx = MIRROR_CYCLE.indexOf(o);
+  return MIRROR_CYCLE[(idx + 3) % 4];
+}
+
+export function mirrorRotationDistance(from: MirrorOrientation, to: MirrorOrientation): number {
+  const a = MIRROR_CYCLE.indexOf(from);
+  const b = MIRROR_CYCLE.indexOf(to);
+  return (b - a + 4) % 4;
 }

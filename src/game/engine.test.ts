@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { mixBeamColors, nextFilterColor, targetAcceptsColor } from './colors';
 import {
   analyzeNearMiss,
-  applyToggleKeys,
   buildEffectiveLevel,
   buildSolutionPlacementsMap,
   calculateStars,
@@ -17,16 +16,43 @@ import {
 import { CHAPTERS, LEVELS } from './levels';
 import { cellKey, LevelDef } from './types';
 
-test('mirror reflection covers all 4 directions for both orientations', () => {
-  assert.equal(reflectDir('E', '/'), 'N');
-  assert.equal(reflectDir('N', '/'), 'E');
-  assert.equal(reflectDir('W', '/'), 'S');
-  assert.equal(reflectDir('S', '/'), 'W');
+test('triangle mirror reflects strictly off its silver hypotenuse and blocks its two back legs', () => {
+  assert.equal(reflectDir('E', 'NW'), 'N');
+  assert.equal(reflectDir('S', 'NW'), 'W');
+  assert.equal(reflectDir('W', 'NW'), null);
+  assert.equal(reflectDir('N', 'NW'), null);
 
-  assert.equal(reflectDir('E', '\\'), 'S');
-  assert.equal(reflectDir('S', '\\'), 'E');
-  assert.equal(reflectDir('W', '\\'), 'N');
-  assert.equal(reflectDir('N', '\\'), 'W');
+  assert.equal(reflectDir('W', 'NE'), 'N');
+  assert.equal(reflectDir('S', 'NE'), 'E');
+  assert.equal(reflectDir('E', 'NE'), null);
+  assert.equal(reflectDir('N', 'NE'), null);
+
+  assert.equal(reflectDir('W', 'SE'), 'S');
+  assert.equal(reflectDir('N', 'SE'), 'E');
+  assert.equal(reflectDir('E', 'SE'), null);
+  assert.equal(reflectDir('S', 'SE'), null);
+
+  assert.equal(reflectDir('E', 'SW'), 'S');
+  assert.equal(reflectDir('N', 'SW'), 'W');
+  assert.equal(reflectDir('W', 'SW'), null);
+  assert.equal(reflectDir('S', 'SW'), null);
+
+  const blockLevel: LevelDef = {
+    id: 997,
+    chapter: 'reflection',
+    chapterTitle: 'Reflection',
+    size: 4,
+    parMoves: 1,
+    cells: [
+      { x: 0, y: 1, kind: 'emitter', dir: 'E' },
+      { x: 2, y: 1, kind: 'mirror', initial: 'NE' },
+      { x: 2, y: 0, kind: 'target' },
+    ],
+  };
+  const blockedSim = simulateLaser(blockLevel, createInitialMirrors(blockLevel));
+  assert.equal(blockedSim.solved, false);
+  assert.equal(blockedSim.events.some((e) => e.kind === 'block' && e.blockedByMirror), true);
+  assert.equal(analyzeNearMiss(blockLevel, blockedSim)?.message, 'Beam hit mirror back — rotate its silver edge');
 });
 
 test('RYB color mixing, filter cycling, and target color matching work accurately', () => {
@@ -140,10 +166,10 @@ test('infinite mirror loop terminates safely without hanging', () => {
     parMoves: 0,
     cells: [
       { x: 0, y: 1, kind: 'emitter', dir: 'E' },
-      { x: 2, y: 1, kind: 'mirror', initial: '\\' },
-      { x: 2, y: 2, kind: 'mirror', initial: '/' },
-      { x: 1, y: 2, kind: 'mirror', initial: '\\' },
-      { x: 1, y: 1, kind: 'mirror', initial: '/' },
+      { x: 2, y: 1, kind: 'mirror', initial: 'SW' },
+      { x: 2, y: 2, kind: 'mirror', initial: 'NW' },
+      { x: 1, y: 2, kind: 'mirror', initial: 'NE' },
+      { x: 1, y: 1, kind: 'mirror', initial: 'SE' },
       { x: 3, y: 3, kind: 'target' },
     ],
   };

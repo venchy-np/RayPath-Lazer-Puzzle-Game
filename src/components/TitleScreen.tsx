@@ -21,9 +21,9 @@ const SHOWCASE_LEVEL: LevelDef = {
   parMoves: 0,
   cells: [
     { x: 0, y: 1, kind: 'emitter', dir: 'E' },
-    { x: 2, y: 1, kind: 'mirror', initial: '\\', fixed: false },
+    { x: 2, y: 1, kind: 'mirror', initial: 'SW', fixed: false },
     { x: 2, y: 3, kind: 'absorber', emitDirs: ['E'] },
-    { x: 4, y: 3, kind: 'mirror', initial: '/', fixed: false },
+    { x: 4, y: 3, kind: 'mirror', initial: 'NW', fixed: false },
     { x: 4, y: 1, kind: 'target' },
     { x: 1, y: 3, kind: 'obstacle' },
     { x: 3, y: 0, kind: 'obstacle' },

@@ -19,10 +19,11 @@ import {
   LevelDef,
   MirrorMap,
   MirrorOrientation,
+  mirrorRotationDistance,
   NearMissInfo,
-  oppositeOrientation,
   PlacedItemMap,
   PortalCell,
+  rotateMirrorCW,
   SimulationResult,
   TrayItemDef,
 } from './types';
@@ -42,29 +43,28 @@ export const PORTAL_WARP_DURATION = 0.14;
 export const MAX_CHAIN_WAVES = 20;
 export const MAX_SEGMENTS = 240;
 
-export function reflectDir(dir: Dir, orientation: MirrorOrientation): Dir {
-  if (orientation === '/') {
-    switch (dir) {
-      case 'E':
-        return 'N';
-      case 'N':
-        return 'E';
-      case 'W':
-        return 'S';
-      case 'S':
-        return 'W';
-    }
-  } else {
-    switch (dir) {
-      case 'E':
-        return 'S';
-      case 'S':
-        return 'E';
-      case 'W':
-        return 'N';
-      case 'N':
-        return 'W';
-    }
+/**
+ * Reflects a ray off the triangle mirror's silver hypotenuse only.
+ * Returns null if the beam strikes either of the two non-reflective back legs.
+ */
+export function reflectDir(dir: Dir, orientation: MirrorOrientation): Dir | null {
+  switch (orientation) {
+    case 'NW':
+      if (dir === 'E') return 'N';
+      if (dir === 'S') return 'W';
+      return null;
+    case 'NE':
+      if (dir === 'W') return 'N';
+      if (dir === 'S') return 'E';
+      return null;
+    case 'SE':
+      if (dir === 'W') return 'S';
+      if (dir === 'N') return 'E';
+      return null;
+    case 'SW':
+      if (dir === 'E') return 'S';
+      if (dir === 'N') return 'W';
+      return null;
   }
 }
 
@@ -88,11 +88,16 @@ export function createInitialFilters(level: LevelDef): FilterMap {
   return map;
 }
 
-export function applyToggleKeys(level: LevelDef, toggleKeys: string[]): MirrorMap {
+export function applySolutionMirrors(
+  level: LevelDef,
+  solutionMirrors?: Record<string, MirrorOrientation>
+): MirrorMap {
   const map = createInitialMirrors(level);
-  for (const key of toggleKeys) {
-    if (map[key]) {
-      map[key] = oppositeOrientation(map[key]);
+  if (solutionMirrors) {
+    for (const [k, orient] of Object.entries(solutionMirrors)) {
+      if (map[k] !== undefined) {
+        map[k] = orient;
+      }
     }
   }
   return map;
@@ -196,7 +201,7 @@ export function buildSolutionPlacementsMap(level: LevelDef): {
   filters: FilterMap;
 } {
   const placed: PlacedItemMap = {};
-  const mirrors = applyToggleKeys(level, level.solution ?? []);
+  const mirrors = applySolutionMirrors(level, level.solutionMirrors);
   const filters = applySolutionFilters(level, level.solutionFilters);
   if (level.tray && level.solutionPlacements) {
     const trayMap = new Map(level.tray.map((t) => [t.id, t]));
@@ -485,6 +490,39 @@ export function simulateLaser(
       }
 
       if (cell.kind === 'mirror') {
+        const orientation = mirrors[k] ?? cell.initial;
+        const nextDir = reflectDir(ray.dir, orientation);
+        if (nextDir === null) {
+          const faceOffset = 0.24;
+          const endX = curX - dx * faceOffset;
+          const endY = curY - dy * faceOffset;
+          const dist = steps - faceOffset;
+          const endTime = segStartTime + dist * SECONDS_PER_CELL;
+          segments.push({
+            id: `seg-${segCounter++}`,
+            fromX: segStartX,
+            fromY: segStartY,
+            toX: endX,
+            toY: endY,
+            dir: ray.dir,
+            startTime: segStartTime,
+            endTime,
+            wave: ray.wave,
+            sourceKind: ray.sourceKind,
+            color: curColor,
+            exitsGrid: false,
+          });
+          events.push({
+            kind: 'block',
+            x: endX,
+            y: endY,
+            time: endTime,
+            sourceKind: ray.sourceKind,
+            color: curColor,
+            blockedByMirror: true,
+          });
+          break;
+        }
         segments.push({
           id: `seg-${segCounter++}`,
           fromX: segStartX,
@@ -507,8 +545,6 @@ export function simulateLaser(
           sourceKind: ray.sourceKind,
           color: curColor,
         });
-        const orientation = mirrors[k] ?? cell.initial;
-        const nextDir = reflectDir(ray.dir, orientation);
         queue.push({
           x: curX,
           y: curY,
@@ -740,7 +776,7 @@ export function findOptimalMoveCount(level: LevelDef, maxStates = 65536): number
     }
   }
 
-  const totalMirrorStates = Math.pow(2, rotatableMirrors.length);
+  const totalMirrorStates = Math.pow(4, rotatableMirrors.length);
   const totalFilterStates = Math.pow(3, changeableFilters.length);
   if (totalMirrorStates * totalFilterStates > maxStates) {
     return null;
@@ -751,8 +787,8 @@ export function findOptimalMoveCount(level: LevelDef, maxStates = 65536): number
   const workingM: MirrorMap = { ...baseMirrors };
   const workingF: FilterMap = { ...baseFilters };
 
-  // Compute max possible cost (1 per mirror flip, up to 2 per filter cycle)
-  const maxCost = rotatableMirrors.length + changeableFilters.length * 2;
+  // Compute max possible cost (up to 3 CW rotations per mirror, up to 2 per filter cycle)
+  const maxCost = rotatableMirrors.length * 3 + changeableFilters.length * 2;
 
   for (let budget = 0; budget <= maxCost; budget++) {
     let found = false;
@@ -785,22 +821,24 @@ export function findOptimalMoveCount(level: LevelDef, maxStates = 65536): number
         return;
       }
       const remainingMirrors = rotatableMirrors.length - mIdx - 1;
-      const maxFilterNeed = changeableFilters.length * 2;
-      // Don't skip if we can't possibly spend remaining budget
+      const maxRemaining = remainingMirrors * 3 + changeableFilters.length * 2;
       const k = rotatableMirrors[mIdx];
       const orig = workingM[k];
 
-      // 0 flips
-      if (remainingMirrors + maxFilterNeed >= remBudget) {
-        searchMirrors(mIdx + 1, remBudget);
-        if (found) return;
+      let cur = orig;
+      for (let rot = 0; rot <= 3; rot++) {
+        if (rot > remBudget) break;
+        if (maxRemaining >= remBudget - rot) {
+          workingM[k] = cur;
+          searchMirrors(mIdx + 1, remBudget - rot);
+          if (found) {
+            workingM[k] = orig;
+            return;
+          }
+        }
+        cur = rotateMirrorCW(cur);
       }
-      // 1 flip
-      if (remBudget >= 1) {
-        workingM[k] = oppositeOrientation(orig);
-        searchMirrors(mIdx + 1, remBudget - 1);
-        workingM[k] = orig;
-      }
+      workingM[k] = orig;
     };
 
     searchMirrors(0, budget);
@@ -889,6 +927,17 @@ export function analyzeNearMiss(
   );
   if (unlitTargets.length === 0) {
     return null;
+  }
+
+  // 2b. Beam hit the dark non-reflective back side of a mirror
+  const backBlocked = simulation.events.find((ev) => ev.kind === 'block' && ev.blockedByMirror);
+  if (backBlocked) {
+    return {
+      kind: 'blocked-align',
+      message: 'Beam hit mirror back — rotate its silver edge',
+      focusPoint: { x: backBlocked.x, y: backBlocked.y },
+      targetPoint: { x: unlitTargets[0].x, y: unlitTargets[0].y },
+    };
   }
 
   // 3. Blocked along target row/col
@@ -1066,13 +1115,13 @@ export function findOneHintTarget(
   }
 
   // 3. Check pre-placed rotatable mirrors
-  if (level.solution && level.solution.length > 0) {
-    const solvedMap = applyToggleKeys(level, level.solution);
+  if (level.solutionMirrors) {
+    const solvedMap = applySolutionMirrors(level, level.solutionMirrors);
     const rotatable = level.cells.filter((c) => c.kind === 'mirror' && !c.fixed);
     for (const m of rotatable) {
       const k = cellKey(m.x, m.y);
       if (mirrors[k] && solvedMap[k] && mirrors[k] !== solvedMap[k]) {
-        return { kind: 'mirror', key: k };
+        return { kind: 'mirror', key: k, orientation: solvedMap[k] };
       }
     }
   }

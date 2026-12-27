@@ -4,8 +4,8 @@ export const TUTORIALS: Record<TutorialId, TutorialDef> = {
   mirrors: {
     id: 'mirrors',
     title: 'Rotate Mirrors',
-    body: 'Tap any mirror to flip its angle and redirect the laser beam into the crystal target. Press Play to test your path.',
-    caption: 'Tap to rotate · Play to fire',
+    body: 'Tap any triangular mirror to rotate it 90°. Only the bright silver hypotenuse reflects beams — the dark back sides block light.',
+    caption: 'Silver edge reflects · Tap to rotate',
   },
   obstacles: {
     id: 'obstacles',
@@ -34,13 +34,13 @@ export const TUTORIALS: Record<TutorialId, TutorialDef> = {
   'fixed-mirrors': {
     id: 'fixed-mirrors',
     title: 'Fixed Mirrors',
-    body: 'Pinned mirrors cannot be rotated. Use them as anchors and adjust the free mirrors to complete the circuit.',
+    body: 'Pinned mirrors cannot be rotated. Route beams cleanly onto their silver hypotenuse and steer around their dark back sides.',
     caption: 'Pinned mirrors stay locked',
   },
   filters: {
     id: 'filters',
     title: 'Color Filters',
-    body: 'Colored targets only activate when struck by the matching beam color. Tap a color filter lens to cycle Red, Blue, and Yellow.',
+    body: 'Colored targets only activate when struck by the matching beam color. Tap a glass color filter to cycle Red, Blue, and Yellow.',
     caption: 'Tap filter to cycle R · B · Y',
   },
   portals: {

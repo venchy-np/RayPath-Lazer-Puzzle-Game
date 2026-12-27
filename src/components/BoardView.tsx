@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { BEAM_PALETTES, getPortalPalette } from '../game/colors';
 import {
   ABSORBER_CHARGE_DURATION,
@@ -13,6 +13,8 @@ import {
   HintTarget,
   LevelDef,
   MirrorMap,
+  MirrorOrientation,
+  mirrorRotationDistance,
   NearMissInfo,
   PlacedItemMap,
   SimulationResult,
@@ -73,6 +75,13 @@ const EMITTER_ANGLE: Record<Dir, number> = {
   N: 270,
 };
 
+const MIRROR_BASE_ANGLE: Record<MirrorOrientation, number> = {
+  NW: -45,
+  NE: 45,
+  SE: 135,
+  SW: 225,
+};
+
 function clamp01(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v;
 }
@@ -103,6 +112,35 @@ export function BoardView({
   const size = level.size;
   const [tapHoverCell, setTapHoverCell] = useState<{ x: number; y: number } | null>(null);
 
+  // Track cumulative clockwise mirror rotation per level cell so SW (+225) -> NW steps +90 deg smoothly
+  const mirrorAngleCacheRef = useRef<{
+    levelId: number;
+    entries: Record<string, { orient: MirrorOrientation; deg: number }>;
+  }>({ levelId: level.id, entries: {} });
+
+  if (mirrorAngleCacheRef.current.levelId !== level.id) {
+    mirrorAngleCacheRef.current = { levelId: level.id, entries: {} };
+  }
+
+  const getCumulativeMirrorAngle = (k: string, orient: MirrorOrientation): number => {
+    const cache = mirrorAngleCacheRef.current.entries;
+    const prev = cache[k];
+    if (!prev) {
+      const deg = MIRROR_BASE_ANGLE[orient];
+      cache[k] = { orient, deg };
+      return deg;
+    }
+    if (prev.orient !== orient) {
+      const cwSteps = mirrorRotationDistance(prev.orient, orient);
+      const ccwSteps = mirrorRotationDistance(orient, prev.orient);
+      const deltaDeg = cwSteps <= ccwSteps ? cwSteps * 90 : -ccwSteps * 90;
+      const nextDeg = prev.deg + deltaDeg;
+      cache[k] = { orient, deg: nextDeg };
+      return nextDeg;
+    }
+    return prev.deg;
+  };
+
   const effectiveLevel = useMemo(
     () => buildEffectiveLevel(level, placed),
     [level, placed]
@@ -128,12 +166,13 @@ export function BoardView({
       const k = cellKey(Math.round(seg.toX), Math.round(seg.toY));
       const orient = mirrors[k];
       if (!orient) continue;
+      const outDir = reflectDir(seg.dir, orient);
+      if (!outDir) continue;
       const colorHex =
         seg.sourceKind === 'absorber' && seg.color === 'white'
           ? '#FFAE2B'
           : BEAM_PALETTES[seg.color].hex;
       if (!map[k]) map[k] = { colorHex, outDirs: [] };
-      const outDir = reflectDir(seg.dir, orient);
       if (!map[k].outDirs.some((d) => d.dir === outDir && d.colorHex === colorHex)) {
         map[k].outDirs.push({ dir: outDir, colorHex });
       }
@@ -189,50 +228,36 @@ export function BoardView({
                 : 'inset 0 2px 18px rgba(0, 0, 0, 0.72)',
         }}
       >
-        {/* Layer 1: Optical Table Lattice */}
+        {/* Layer 1: Gridless Optical Surface & Subtle Placement Hint */}
         <svg
           viewBox={`0 0 ${size} ${size}`}
           className="absolute inset-0 w-full h-full pointer-events-none"
           shapeRendering="geometricPrecision"
           aria-hidden="true"
         >
-          <g stroke="rgba(130, 160, 210, 0.075)" strokeWidth="0.012">
-            {Array.from({ length: size - 1 }, (_, i) => (
-              <React.Fragment key={`line-${i}`}>
-                <line x1={i + 1} y1={0.18} x2={i + 1} y2={size - 0.18} />
-                <line x1={0.18} y1={i + 1} x2={size - 0.18} y2={i + 1} />
-              </React.Fragment>
-            ))}
-          </g>
-
-          <g fill="rgba(155, 185, 230, 0.16)">
-            {Array.from({ length: size }, (_, y) =>
-              Array.from({ length: size }, (_, x) => (
-                <circle key={`dot-${x}-${y}`} cx={x + 0.5} cy={y + 0.5} r="0.019" />
-              ))
-            )}
-          </g>
-
-          {/* Subtle ghost placement hint ring */}
+          {/* Subtle ghost placement hint frame */}
           {isGhostPlaceHint && hintKey && (() => {
             const [hx, hy] = hintKey.split(',').map(Number);
             if (Number.isNaN(hx) || Number.isNaN(hy)) return null;
             return (
               <g transform={`translate(${hx + 0.5}, ${hy + 0.5})`}>
-                <circle
-                  cx="0"
-                  cy="0"
-                  r="0.39"
+                <rect
+                  x="-0.38"
+                  y="-0.38"
+                  width="0.76"
+                  height="0.76"
+                  rx="0.16"
                   fill="rgba(0, 229, 255, 0.08)"
                   stroke="#7DF6FF"
                   strokeWidth="0.022"
                   strokeDasharray="0.1 0.09"
-                  className="animate-slow-spin"
                 />
-                <circle
-                  cx="0"
-                  cy="0"
-                  r="0.24"
+                <rect
+                  x="-0.24"
+                  y="-0.24"
+                  width="0.48"
+                  height="0.48"
+                  rx="0.1"
                   fill="none"
                   stroke="#00E5FF"
                   strokeWidth="0.018"
@@ -254,7 +279,7 @@ export function BoardView({
           liveEditTick={liveEditTick}
         />
 
-        {/* Layer 3: Sculptural Non-Square Optical Pieces */}
+        {/* Layer 3: Sculptural Optical Pieces */}
         <svg
           viewBox={`0 0 ${size} ${size}`}
           className="absolute inset-0 w-full h-full pointer-events-none"
@@ -273,11 +298,25 @@ export function BoardView({
               <stop offset="100%" stopColor="#10151F" />
             </linearGradient>
 
+            <linearGradient id="mirror-back-slate" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#2C3A52" />
+              <stop offset="55%" stopColor="#1B2536" />
+              <stop offset="100%" stopColor="#121926" />
+            </linearGradient>
+
             <linearGradient id="mirror-clean" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor="#FFFFFF" />
-              <stop offset="48%" stopColor="#CFE4FA" />
-              <stop offset="100%" stopColor="#8AAAD1" />
+              <stop offset="45%" stopColor="#DCEBFB" />
+              <stop offset="100%" stopColor="#8BAED6" />
             </linearGradient>
+
+            <clipPath id="mirror-hypo-clip">
+              <polygon points="-0.34,-0.026 0.34,-0.026 0.255,0.068 -0.255,0.068" />
+            </clipPath>
+
+            <clipPath id="filter-glass-clip">
+              <rect x="-0.125" y="-0.38" width="0.25" height="0.76" rx="0.022" />
+            </clipPath>
 
             <radialGradient id="abs-core-off" cx="38%" cy="35%" r="65%">
               <stop offset="0%" stopColor="#465878" />
@@ -520,7 +559,7 @@ export function BoardView({
               );
             }
 
-            /* ==================== CHANGEABLE / FIXED COLOR FILTER LENS ==================== */
+            /* ==================== PLAIN EXTENDED RECTANGULAR OPTICAL GLASS FILTER ==================== */
             if (cell.kind === 'filter') {
               const activeCol = filters[k] ?? cell.initialColor;
               const pal = BEAM_PALETTES[activeCol];
@@ -536,74 +575,131 @@ export function BoardView({
                   style={{ opacity: isLifted ? 0.22 : 1, transition: 'opacity 140ms ease' }}
                 >
                   <g className={justDroppedSvg ? 'animate-piece-drop' : undefined}>
-                  {isHinted && (
-                    <circle
-                      cx="0"
-                      cy="0"
-                      r="0.41"
-                      fill="none"
+                    {isHinted && (
+                      <rect
+                        x="-0.22"
+                        y="-0.43"
+                        width="0.44"
+                        height="0.86"
+                        rx="0.05"
+                        fill="none"
+                        stroke={pal.brightHex}
+                        strokeWidth="0.022"
+                        strokeDasharray="0.1 0.08"
+                      />
+                    )}
+                    {isPlacedByPlayer && (
+                      <rect
+                        x="-0.2"
+                        y="-0.42"
+                        width="0.4"
+                        height="0.84"
+                        rx="0.045"
+                        fill="none"
+                        stroke="rgba(125, 246, 255, 0.38)"
+                        strokeWidth="0.014"
+                        strokeDasharray="0.08 0.07"
+                      />
+                    )}
+                    {/* Subtle tinted ambient aura */}
+                    <rect
+                      x="-0.175"
+                      y="-0.4"
+                      width="0.35"
+                      height="0.8"
+                      rx="0.04"
+                      fill={pal.hex}
+                      opacity="0.11"
+                    />
+                    {/* Drop shadow */}
+                    <rect
+                      x="-0.125"
+                      y="-0.355"
+                      width="0.25"
+                      height="0.76"
+                      rx="0.022"
+                      fill="#000000"
+                      fillOpacity="0.45"
+                    />
+                    {/* Plain extended optical glass slab */}
+                    <rect
+                      x="-0.125"
+                      y="-0.38"
+                      width="0.25"
+                      height="0.76"
+                      rx="0.022"
+                      fill={pal.hex}
+                      fillOpacity="0.24"
                       stroke={pal.brightHex}
-                      strokeWidth="0.022"
-                      strokeDasharray="0.1 0.09"
-                      className="animate-slow-spin"
+                      strokeOpacity={isFixed ? 0.9 : 0.95}
+                      strokeWidth={isFixed ? 0.022 : 0.02}
                     />
-                  )}
-                  {isPlacedByPlayer && (
-                    <circle
-                      cx="0"
-                      cy="0"
-                      r="0.36"
-                      fill="none"
-                      stroke="rgba(125, 246, 255, 0.38)"
-                      strokeWidth="0.014"
-                      strokeDasharray="0.08 0.08"
-                    />
-                  )}
-                  {/* Ambient tinted lens halo */}
-                  <circle cx="0" cy="0" r="0.34" fill={pal.hex} opacity="0.15" />
-                  {/* Optical glass disc */}
-                  <circle
-                    cx="0"
-                    cy="0"
-                    r="0.24"
-                    fill={pal.hex}
-                    fillOpacity="0.26"
-                    stroke={pal.brightHex}
-                    strokeWidth={isFixed ? 0.024 : 0.02}
-                  />
-                  {/* Diagonal glass sheen highlight */}
-                  <line
-                    x1="-0.11"
-                    y1="-0.11"
-                    x2="0.11"
-                    y2="0.11"
-                    stroke="#FFFFFF"
-                    strokeOpacity="0.52"
-                    strokeWidth="0.022"
-                    strokeLinecap="round"
-                  />
-                  {/* Inner colored lens heart */}
-                  <circle cx="0" cy="0" r="0.085" fill={pal.hex} stroke="#FFFFFF" strokeWidth="0.015" />
-                  {/* Small R/B/Y cycle indicator dots (or tiny anchor pins if fixed) */}
-                  {isFixed ? (
-                    <>
-                      <circle cx="-0.24" cy="0" r="0.036" fill="#232D40" stroke={pal.brightHex} strokeWidth="0.012" />
-                      <circle cx="0.24" cy="0" r="0.036" fill="#232D40" stroke={pal.brightHex} strokeWidth="0.012" />
-                    </>
-                  ) : (
-                    <g transform="translate(0, 0.31)">
-                      {(['red', 'blue', 'yellow'] as const).map((dotCol, di) => (
-                        <circle
-                          key={dotCol}
-                          cx={(di - 1) * 0.09}
-                          cy="0"
-                          r={dotCol === activeCol ? 0.028 : 0.018}
-                          fill={BEAM_PALETTES[dotCol].hex}
-                          opacity={dotCol === activeCol ? 1 : 0.45}
-                        />
-                      ))}
+                    {/* Diagonal plain glass sheen reflections clipped to glass */}
+                    <g clipPath="url(#filter-glass-clip)">
+                      <line
+                        x1="-0.14"
+                        y1="-0.22"
+                        x2="0.14"
+                        y2="-0.02"
+                        stroke="#FFFFFF"
+                        strokeOpacity="0.42"
+                        strokeWidth="0.022"
+                        strokeLinecap="round"
+                      />
+                      <line
+                        x1="-0.13"
+                        y1="0.08"
+                        x2="0.13"
+                        y2="0.26"
+                        stroke="#FFFFFF"
+                        strokeOpacity="0.24"
+                        strokeWidth="0.016"
+                        strokeLinecap="round"
+                      />
                     </g>
-                  )}
+                    {/* Minimal rectangular end brackets if fixed, or 3 tiny rectangular bars at base */}
+                    {isFixed ? (
+                      <>
+                        <rect
+                          x="-0.145"
+                          y="-0.39"
+                          width="0.29"
+                          height="0.045"
+                          rx="0.012"
+                          fill="#232D40"
+                          stroke={pal.brightHex}
+                          strokeWidth="0.012"
+                        />
+                        <rect
+                          x="-0.145"
+                          y="0.345"
+                          width="0.29"
+                          height="0.045"
+                          rx="0.012"
+                          fill="#232D40"
+                          stroke={pal.brightHex}
+                          strokeWidth="0.012"
+                        />
+                      </>
+                    ) : (
+                      <g transform="translate(0, 0.425)">
+                        {(['red', 'blue', 'yellow'] as const).map((barCol, bi) => {
+                          const active = barCol === activeCol;
+                          return (
+                            <rect
+                              key={barCol}
+                              x={(bi - 1) * 0.08 - (active ? 0.028 : 0.018)}
+                              y={active ? -0.018 : -0.012}
+                              width={active ? 0.056 : 0.036}
+                              height={active ? 0.036 : 0.024}
+                              rx="0.008"
+                              fill={BEAM_PALETTES[barCol].hex}
+                              opacity={active ? 1 : 0.42}
+                            />
+                          );
+                        })}
+                      </g>
+                    )}
                   </g>
                 </g>
               );
@@ -915,15 +1011,12 @@ export function BoardView({
               );
             }
 
-            /* ==================== MINIMAL REFLECTIVE OPTICAL MIRROR ==================== */
+            /* ==================== ONE-SIDED TRIANGULAR OPTICAL MIRROR ==================== */
             if (cell.kind === 'mirror') {
               const orientation = mirrors[k] ?? cell.initial;
-              const angle = orientation === '/' ? -45 : 45;
-              const indicatorAngle = orientation === '/' ? 0 : 90;
+              const angle = getCumulativeMirrorAngle(k, orientation);
               const isFixed = Boolean(cell.fixed);
               const glow = mirrorGlowMap[k];
-              const mirrorFill = glow ? glow.colorHex : 'url(#mirror-clean)';
-              const idleGuideStroke = 'rgba(170, 200, 240, 0.42)';
               const isHinted = hintTarget?.kind === 'mirror' && hintKey === k;
               const isLifted = dragFromKey === k;
               const justDroppedSvg = recentDrop?.key === k;
@@ -935,150 +1028,165 @@ export function BoardView({
                   style={{ opacity: isLifted ? 0.22 : 1, transition: 'opacity 140ms ease' }}
                 >
                   <g className={justDroppedSvg ? 'animate-piece-drop' : undefined}>
-                  {isHinted && (
-                    <>
-                      <circle
-                        cx="0"
-                        cy="0"
-                        r="0.43"
-                        fill="rgba(0, 229, 255, 0.08)"
-                        stroke="#7DF6FF"
-                        strokeWidth="0.022"
-                        strokeDasharray="0.12 0.1"
-                        className="animate-slow-spin"
-                      />
-                      <circle
-                        cx="0"
-                        cy="0"
-                        r="0.39"
+                    {isHinted && (
+                      <>
+                        <rect
+                          x="-0.4"
+                          y="-0.4"
+                          width="0.8"
+                          height="0.8"
+                          rx="0.14"
+                          fill="rgba(0, 229, 255, 0.08)"
+                          stroke="#7DF6FF"
+                          strokeWidth="0.022"
+                          strokeDasharray="0.12 0.1"
+                        />
+                        <rect
+                          x="-0.36"
+                          y="-0.36"
+                          width="0.72"
+                          height="0.72"
+                          rx="0.12"
+                          fill="none"
+                          stroke="#00E5FF"
+                          strokeWidth="0.018"
+                          className="animate-emitter-beacon"
+                        />
+                      </>
+                    )}
+                    {isPlacedByPlayer && (
+                      <rect
+                        x="-0.38"
+                        y="-0.38"
+                        width="0.76"
+                        height="0.76"
+                        rx="0.14"
                         fill="none"
-                        stroke="#00E5FF"
-                        strokeWidth="0.018"
-                        className="animate-emitter-beacon"
+                        stroke="rgba(125, 246, 255, 0.42)"
+                        strokeWidth="0.015"
+                        strokeDasharray="0.08 0.075"
                       />
-                    </>
-                  )}
-                  {isPlacedByPlayer && (
-                    <circle
-                      cx="0"
-                      cy="0"
-                      r="0.38"
-                      fill="none"
-                      stroke="rgba(125, 246, 255, 0.42)"
-                      strokeWidth="0.015"
-                      strokeDasharray="0.08 0.075"
-                    />
-                  )}
-                  {!glow && (
+                    )}
+
+                    {glow?.outDirs.map(({ dir, colorHex }) => (
+                      <g key={`${dir}-${colorHex}`} transform={`rotate(${EMITTER_ANGLE[dir]})`}>
+                        <polyline
+                          points="0.27,-0.07 0.36,0 0.27,0.07"
+                          fill="none"
+                          stroke={colorHex}
+                          strokeWidth="0.024"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </g>
+                    ))}
+
                     <g
                       style={{
-                        transform: `rotate(${indicatorAngle}deg)`,
+                        transform: `rotate(${angle}deg)`,
                         transformOrigin: '0px 0px',
                         transformBox: 'view-box',
-                        transition: 'transform 190ms cubic-bezier(0.22, 1.28, 0.36, 1)',
+                        transition: isFixed
+                          ? undefined
+                          : 'transform 210ms cubic-bezier(0.22, 1.28, 0.36, 1)',
                       }}
                     >
-                      <g stroke={idleGuideStroke} strokeWidth="0.015" fill="none" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M -0.275 -0.175 L -0.175 -0.175 L -0.175 -0.275" />
-                        <polyline points="-0.24 -0.205 -0.275 -0.175 -0.24 -0.145" />
-                        <polyline points="-0.205 -0.24 -0.175 -0.275 -0.145 -0.24" />
-                      </g>
-                      <g stroke={idleGuideStroke} strokeWidth="0.015" fill="none" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M 0.275 0.175 L 0.175 0.175 L 0.175 0.275" />
-                        <polyline points="0.24 0.205 0.275 0.175 0.24 0.145" />
-                        <polyline points="0.205 0.24 0.175 0.275 0.145 0.24" />
-                      </g>
-                    </g>
-                  )}
+                      {/* Drop shadow beneath prism block */}
+                      <polygon
+                        points="-0.34,0.025 0.34,0.025 0,0.37"
+                        fill="#000000"
+                        fillOpacity="0.54"
+                      />
 
-                  {glow?.outDirs.map(({ dir, colorHex }) => (
-                    <g key={`${dir}-${colorHex}`} transform={`rotate(${EMITTER_ANGLE[dir]})`}>
-                      <polyline
-                        points="0.27,-0.07 0.36,0 0.27,0.07"
-                        fill="none"
-                        stroke={colorHex}
-                        strokeWidth="0.024"
-                        strokeLinecap="round"
+                      {/* Machined dark anodized triangle back housing (non-reflective back legs) */}
+                      <polygon
+                        points="-0.34,-0.012 0.34,-0.012 0,0.335"
+                        fill="url(#mirror-back-slate)"
+                        stroke={isFixed ? '#4E6282' : '#586F94'}
+                        strokeWidth="0.022"
                         strokeLinejoin="round"
                       />
-                    </g>
-                  ))}
 
-                  {isFixed ? (
-                    <g transform={`rotate(${angle})`}>
-                      <line x1="-0.31" y1="0.03" x2="0.31" y2="0.03" stroke="#000000" strokeOpacity="0.5" strokeWidth="0.09" strokeLinecap="round" />
-                      <rect
-                        x="-0.33"
-                        y="-0.044"
-                        width="0.66"
-                        height="0.088"
-                        rx="0.044"
-                        fill="#171E2B"
-                        stroke={glow ? '#FFFFFF' : '#4F6282'}
-                        strokeWidth="0.014"
-                      />
-                      <rect x="-0.3" y="-0.025" width="0.6" height="0.05" rx="0.025" fill={mirrorFill} />
-                      <circle cx="-0.33" cy="0" r="0.052" fill="#232D40" stroke="#7A8FB3" strokeWidth="0.016" />
-                      <circle cx="-0.33" cy="0" r="0.018" fill="#B5C7E3" />
-                      <circle cx="0.33" cy="0" r="0.052" fill="#232D40" stroke="#7A8FB3" strokeWidth="0.016" />
-                      <circle cx="0.33" cy="0" r="0.018" fill="#B5C7E3" />
-                    </g>
-                  ) : (
-                    <>
-                      <circle
-                        cx="0"
-                        cy="0"
-                        r="0.34"
-                        fill="none"
-                        stroke={glow ? glow.colorHex : 'rgba(135, 165, 215, 0.16)'}
-                        strokeOpacity={glow ? 0.5 : 1}
+                      {/* Recessed matte pocket + grip ribs inside dark triangle back */}
+                      <polygon
+                        points="-0.21,0.068 0.21,0.068 0,0.278"
+                        fill="#0E1420"
+                        stroke="#384A66"
                         strokeWidth="0.013"
+                        strokeLinejoin="round"
                       />
-                      <g
-                        style={{
-                          transform: `rotate(${angle}deg)`,
-                          transformOrigin: '0px 0px',
-                          transformBox: 'view-box',
-                          transition: 'transform 190ms cubic-bezier(0.22, 1.28, 0.36, 1)',
-                        }}
-                      >
-                        <rect
-                          x="-0.32"
-                          y="-0.02"
-                          width="0.64"
-                          height="0.09"
-                          rx="0.045"
-                          fill="#000000"
-                          fillOpacity="0.45"
-                        />
-                        <rect
-                          x="-0.32"
-                          y="-0.046"
-                          width="0.64"
-                          height="0.092"
-                          rx="0.046"
-                          fill={mirrorFill}
-                          stroke={glow ? '#FFFFFF' : 'rgba(255, 255, 255, 0.6)'}
-                          strokeWidth={glow ? 0.018 : 0.012}
-                        />
+                      <line
+                        x1="-0.12"
+                        y1="0.125"
+                        x2="0.12"
+                        y2="0.125"
+                        stroke="#3D5170"
+                        strokeWidth="0.012"
+                        strokeLinecap="round"
+                      />
+                      <line
+                        x1="-0.06"
+                        y1="0.185"
+                        x2="0.06"
+                        y2="0.185"
+                        stroke="#3D5170"
+                        strokeWidth="0.012"
+                        strokeLinecap="round"
+                      />
+
+                      {/* Beveled silvered mirror plate strictly along the hypotenuse */}
+                      <polygon
+                        points="-0.34,-0.026 0.34,-0.026 0.255,0.068 -0.255,0.068"
+                        fill={glow ? glow.colorHex : 'url(#mirror-clean)'}
+                        stroke={glow ? '#FFFFFF' : '#E8F3FF'}
+                        strokeWidth={glow ? 0.016 : 0.011}
+                        strokeLinejoin="round"
+                      />
+
+                      {/* Diagonal silver-glass sheen streaks on hypotenuse face */}
+                      <g clipPath="url(#mirror-hypo-clip)">
                         <line
-                          x1="-0.26"
-                          y1="-0.01"
-                          x2="0.26"
-                          y2="-0.01"
+                          x1="-0.2"
+                          y1="-0.04"
+                          x2="-0.11"
+                          y2="0.08"
                           stroke="#FFFFFF"
+                          strokeOpacity="0.65"
                           strokeWidth="0.022"
                           strokeLinecap="round"
                         />
-                        <circle
-                          cx="0"
-                          cy="0"
-                          r="0.022"
-                          fill={glow ? glow.colorHex : '#4E6B94'}
+                        <line
+                          x1="0.08"
+                          y1="-0.04"
+                          x2="0.17"
+                          y2="0.08"
+                          stroke="#FFFFFF"
+                          strokeOpacity="0.55"
+                          strokeWidth="0.018"
+                          strokeLinecap="round"
                         />
                       </g>
-                    </>
-                  )}
+
+                      {/* Crisp gleaming front reflective rim */}
+                      <line
+                        x1="-0.31"
+                        y1="-0.024"
+                        x2="0.31"
+                        y2="-0.024"
+                        stroke={glow ? '#FFFFFF' : '#FFFFFF'}
+                        strokeOpacity={glow ? 1 : 0.94}
+                        strokeWidth="0.02"
+                        strokeLinecap="round"
+                      />
+
+                      {/* Anchor rivets on fixed triangle mirrors */}
+                      {isFixed && (
+                        <>
+                          <circle cx="-0.21" cy="0.045" r="0.028" fill="#232D40" stroke="#859BBF" strokeWidth="0.011" />
+                          <circle cx="0.21" cy="0.045" r="0.028" fill="#232D40" stroke="#859BBF" strokeWidth="0.011" />
+                        </>
+                      )}
+                    </g>
                   </g>
                 </g>
               );
@@ -1209,9 +1317,6 @@ export function BoardView({
                           : undefined
                       }
                     >
-                      {!isHovered && (
-                        <span className="w-1.5 h-1.5 rounded-full bg-[#7DF6FF]/30" />
-                      )}
                       {isHovered && previewItem && (
                         <span className="pointer-events-none flex items-center justify-center w-full h-full opacity-90 animate-ghost-enter">
                           <TrayIcon item={previewItem} className="w-[78%] h-[78%] drop-shadow-[0_0_10px_rgba(255,255,255,0.28)]" />
@@ -1271,9 +1376,9 @@ export function BoardView({
                   data-sound="custom"
                   onPointerDown={handlePointerDown}
                   onContextMenu={handleContext}
-                  aria-label={`Mirror at column ${cell.x + 1}, row ${cell.y + 1}, angled ${
-                    orientation === '/' ? 'slash' : 'backslash'
-                  }.${isPlacedByPlayer ? ' Drag to move or right-click to return.' : ''}`}
+                  aria-label={`Mirror at column ${cell.x + 1}, row ${cell.y + 1}, facing ${orientation}.${
+                    isPlacedByPlayer ? ' Drag to move or right-click to return.' : ''
+                  }`}
                   data-testid={`mirror-${cell.x}-${cell.y}`}
                   data-orientation={orientation}
                   data-placed={isPlacedByPlayer ? 'true' : 'false'}
