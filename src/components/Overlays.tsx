@@ -14,22 +14,22 @@ interface TutorialModalProps {
 export function TutorialModal({ tutorial, onDismiss }: TutorialModalProps) {
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-[#0B0C0E]/75 animate-fade-in"
+      className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-[#05070B]/76 animate-fade-in"
       role="dialog"
       aria-modal="true"
       aria-labelledby="tutorial-title"
     >
-      <div className="w-full max-w-[360px] rounded-2xl bg-[#1B1D22] border border-[#2E333D] p-6 flex flex-col gap-4 animate-modal-enter">
+      <div className="w-full max-w-[366px] rounded-2xl hardware-panel p-6 flex flex-col gap-4 animate-modal-enter">
         <TutorialDiagram id={tutorial.id} />
 
         <div>
           <h2
             id="tutorial-title"
-            className="text-[18px] font-semibold tracking-tight text-[#F4F5F7] mb-1.5"
+            className="text-[18px] font-semibold tracking-tight text-[#F4F7FB] mb-1.5"
           >
             {tutorial.title}
           </h2>
-          <p className="text-[14px] leading-relaxed text-[#9AA1AD]">
+          <p className="text-[14px] leading-relaxed text-[#98A6BD]">
             {tutorial.body}
           </p>
         </div>
@@ -38,7 +38,7 @@ export function TutorialModal({ tutorial, onDismiss }: TutorialModalProps) {
           type="button"
           onClick={onDismiss}
           data-testid="tutorial-dismiss"
-          className="mt-1 w-full h-11 rounded-xl bg-[#F4F5F7] text-[#141517] font-semibold text-[14px] hover:bg-white active:scale-[0.985] transition-all cursor-pointer"
+          className="mt-1 w-full h-11 rounded-xl btn-optical-primary font-semibold text-[14px] active:scale-[0.985] transition-all cursor-pointer"
         >
           Start
         </button>
@@ -71,38 +71,48 @@ export function VictoryModal({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-[#0B0C0E]/78 animate-fade-in"
+      className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-[#05070B]/74 animate-fade-in"
       role="dialog"
       aria-modal="true"
       aria-labelledby="victory-title"
       data-testid="victory-modal"
     >
-      <div className="w-full max-w-[340px] rounded-2xl bg-[#1B1D22] border border-[#2F343E] p-7 flex flex-col items-center text-center animate-modal-enter">
-        <p className="text-[13px] text-[#8E96A4] tabular-nums mb-1">
+      <div className="relative w-full max-w-[348px] rounded-2xl hardware-panel p-7 flex flex-col items-center text-center animate-modal-enter overflow-hidden">
+        {/* Soft radiant top halo */}
+        <div
+          className="pointer-events-none absolute -top-20 left-1/2 -translate-x-1/2 w-64 h-44 rounded-full"
+          style={{
+            background:
+              'radial-gradient(circle, rgba(0, 229, 255, 0.22) 0%, rgba(255, 174, 43, 0.12) 45%, transparent 72%)',
+          }}
+          aria-hidden="true"
+        />
+
+        <p className="relative text-[13px] text-[#7D90B0] tabular-nums mb-1">
           Level {String(levelId).padStart(2, '0')}
         </p>
         <h2
           id="victory-title"
-          className="text-[22px] font-semibold tracking-tight text-[#F4F5F7] mb-5"
+          className="relative text-[23px] font-semibold tracking-tight text-[#F4F7FB] mb-5"
         >
           {isFinal ? 'All Levels Complete' : 'Level Complete'}
         </h2>
 
         {/* Animated 3-Star Display */}
-        <div className="flex items-center gap-3 mb-5" aria-label={`Earned ${stars} of 3 stars`}>
+        <div className="relative flex items-center gap-3.5 mb-5" aria-label={`Earned ${stars} of 3 stars`}>
           {[1, 2, 3].map((idx) => (
             <div
               key={idx}
               className="animate-star-pop"
-              style={{ animationDelay: `${idx * 90}ms` }}
+              style={{ animationDelay: `${idx * 95}ms` }}
             >
-              <StarIcon filled={idx <= stars} size={34} />
+              <StarIcon filled={idx <= stars} size={36} />
             </div>
           ))}
         </div>
 
         {/* Unboxed tabular stats */}
-        <div className="flex items-center gap-2.5 text-[14px] text-[#9AA1AD] tabular-nums mb-7">
+        <div className="relative flex items-center gap-2.5 text-[14px] text-[#98A6BD] tabular-nums mb-7">
           <span>
             {moves} {moves === 1 ? 'move' : 'moves'}
           </span>
@@ -115,12 +125,12 @@ export function VictoryModal({
           data-start="true"
           data-testid="btn-next-level"
           onClick={isFinal ? onLevels : onNext}
-          className="w-full h-12 rounded-xl bg-[#F4F5F7] text-[#141517] font-semibold text-[15px] hover:bg-white active:scale-[0.985] transition-all cursor-pointer mb-3"
+          className="relative w-full h-12 rounded-xl btn-optical-primary font-semibold text-[15px] active:scale-[0.985] transition-all cursor-pointer mb-3"
         >
           {isFinal ? 'Level Select' : 'Next Level'}
         </button>
 
-        <div className="flex items-center gap-6 text-[13px] font-medium text-[#9AA1AD]">
+        <div className="relative flex items-center gap-6 text-[13px] font-medium text-[#98A6BD]">
           <button
             type="button"
             onClick={onReplay}
@@ -162,16 +172,16 @@ export function SettingsModal({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-[#0B0C0E]/75 animate-fade-in"
+      className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-[#05070B]/74 animate-fade-in"
       role="dialog"
       aria-modal="true"
       aria-labelledby="settings-title"
     >
-      <div className="w-full max-w-[360px] rounded-2xl bg-[#1B1D22] border border-[#2E333D] p-6 animate-modal-enter">
+      <div className="w-full max-w-[366px] rounded-2xl hardware-panel p-6 animate-modal-enter">
         <div className="flex items-center justify-between mb-5">
           <h2
             id="settings-title"
-            className="text-[18px] font-semibold tracking-tight text-[#F4F5F7]"
+            className="text-[18px] font-semibold tracking-tight text-[#F4F7FB]"
           >
             Settings
           </h2>
@@ -179,29 +189,31 @@ export function SettingsModal({
             type="button"
             onClick={onClose}
             aria-label="Close settings"
-            className="min-w-[40px] min-h-[40px] -mr-2 flex items-center justify-center rounded-xl text-[#9AA1AD] hover:bg-[#252930] hover:text-white transition-colors cursor-pointer"
+            className="min-w-[40px] min-h-[40px] -mr-2 flex items-center justify-center rounded-xl text-[#98A6BD] hover:bg-white/[0.08] hover:text-white transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" strokeWidth={1.9} />
           </button>
         </div>
 
-        <div className="flex flex-col divide-y divide-[#272B33]">
+        <div className="flex flex-col divide-y divide-white/[0.07]">
           {/* Sound Toggle */}
           <div className="py-3.5 flex items-center justify-between">
-            <span className="text-[14px] text-[#E6E8EC]">Sound effects</span>
+            <span className="text-[14px] text-[#E6ECF6]">Sound effects</span>
             <button
               type="button"
               role="switch"
               aria-checked={settings.sound}
               aria-label="Sound effects"
               onClick={() => onUpdateSettings({ ...settings, sound: !settings.sound })}
-              className={`w-11 h-6 rounded-full transition-colors relative cursor-pointer ${
-                settings.sound ? 'bg-[#F4F5F7]' : 'bg-[#2E333D]'
+              className={`w-11 h-6 rounded-full transition-all relative cursor-pointer ${
+                settings.sound
+                  ? 'bg-[#00E5FF] shadow-[0_0_10px_rgba(0,229,255,0.4)]'
+                  : 'bg-[#263145]'
               }`}
             >
               <span
                 className={`absolute top-1 left-1 w-4 h-4 rounded-full transition-transform ${
-                  settings.sound ? 'translate-x-5 bg-[#141517]' : 'translate-x-0 bg-[#8C94A3]'
+                  settings.sound ? 'translate-x-5 bg-[#090E16]' : 'translate-x-0 bg-[#8C9BB5]'
                 }`}
               />
             </button>
@@ -209,20 +221,22 @@ export function SettingsModal({
 
           {/* Haptics Toggle */}
           <div className="py-3.5 flex items-center justify-between">
-            <span className="text-[14px] text-[#E6E8EC]">Haptic feedback</span>
+            <span className="text-[14px] text-[#E6ECF6]">Haptic feedback</span>
             <button
               type="button"
               role="switch"
               aria-checked={settings.haptics}
               aria-label="Haptic feedback"
               onClick={() => onUpdateSettings({ ...settings, haptics: !settings.haptics })}
-              className={`w-11 h-6 rounded-full transition-colors relative cursor-pointer ${
-                settings.haptics ? 'bg-[#F4F5F7]' : 'bg-[#2E333D]'
+              className={`w-11 h-6 rounded-full transition-all relative cursor-pointer ${
+                settings.haptics
+                  ? 'bg-[#00E5FF] shadow-[0_0_10px_rgba(0,229,255,0.4)]'
+                  : 'bg-[#263145]'
               }`}
             >
               <span
                 className={`absolute top-1 left-1 w-4 h-4 rounded-full transition-transform ${
-                  settings.haptics ? 'translate-x-5 bg-[#141517]' : 'translate-x-0 bg-[#8C94A3]'
+                  settings.haptics ? 'translate-x-5 bg-[#090E16]' : 'translate-x-0 bg-[#8C9BB5]'
                 }`}
               />
             </button>
@@ -230,15 +244,15 @@ export function SettingsModal({
 
           {/* Beam Speed */}
           <div className="py-3.5 flex items-center justify-between gap-4">
-            <span className="text-[14px] text-[#E6E8EC]">Beam speed</span>
-            <div className="flex items-center p-1 rounded-lg bg-[#141517] border border-[#282C34]">
+            <span className="text-[14px] text-[#E6ECF6]">Beam speed</span>
+            <div className="flex items-center p-1 rounded-lg bg-[#0A0E16] border border-white/[0.08]">
               <button
                 type="button"
                 onClick={() => onUpdateSettings({ ...settings, beamSpeed: 'normal' })}
                 className={`px-3 py-1 rounded-md text-[12px] font-medium transition-colors cursor-pointer ${
                   settings.beamSpeed === 'normal'
-                    ? 'bg-[#252930] text-white'
-                    : 'text-[#8C94A3] hover:text-[#D0D5DD]'
+                    ? 'bg-[#1D283A] text-white'
+                    : 'text-[#8C9BB5] hover:text-[#DCE6F5]'
                 }`}
               >
                 Normal
@@ -248,8 +262,8 @@ export function SettingsModal({
                 onClick={() => onUpdateSettings({ ...settings, beamSpeed: 'fast' })}
                 className={`px-3 py-1 rounded-md text-[12px] font-medium transition-colors cursor-pointer ${
                   settings.beamSpeed === 'fast'
-                    ? 'bg-[#252930] text-white'
-                    : 'text-[#8C94A3] hover:text-[#D0D5DD]'
+                    ? 'bg-[#1D283A] text-white'
+                    : 'text-[#8C9BB5] hover:text-[#DCE6F5]'
                 }`}
               >
                 Fast
@@ -259,28 +273,28 @@ export function SettingsModal({
 
           {/* Replay Tutorials */}
           <div className="py-3.5 flex items-center justify-between">
-            <span className="text-[14px] text-[#E6E8EC]">Mechanic tutorials</span>
+            <span className="text-[14px] text-[#E6ECF6]">Mechanic tutorials</span>
             <button
               type="button"
               onClick={() => {
                 onResetTutorials();
                 setTutorialsResetMsg(true);
               }}
-              className="text-[13px] font-medium text-[#9AA1AD] hover:text-white transition-colors cursor-pointer"
+              className="text-[13px] font-medium text-[#98A6BD] hover:text-white transition-colors cursor-pointer"
             >
               {tutorialsResetMsg ? 'Restored' : 'Show again'}
             </button>
           </div>
 
-          {/* Reset Progress (safe inline confirm) */}
+          {/* Reset Progress */}
           <div className="pt-4 pb-1 flex items-center justify-between">
-            <span className="text-[14px] text-[#E6E8EC]">Saved progress</span>
+            <span className="text-[14px] text-[#E6ECF6]">Saved progress</span>
             {confirmReset ? (
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setConfirmReset(false)}
-                  className="px-2.5 py-1.5 text-[12px] font-medium text-[#9AA1AD] hover:text-white cursor-pointer"
+                  className="px-2.5 py-1.5 text-[12px] font-medium text-[#98A6BD] hover:text-white cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -291,7 +305,7 @@ export function SettingsModal({
                     setConfirmReset(false);
                     onClose();
                   }}
-                  className="px-3 py-1.5 rounded-lg bg-[#FF3B4E]/15 text-[#FF6B79] border border-[#FF3B4E]/35 text-[12px] font-semibold hover:bg-[#FF3B4E]/25 cursor-pointer"
+                  className="px-3 py-1.5 rounded-lg bg-[#FF3B5C]/18 text-[#FF7B93] border border-[#FF3B5C]/40 text-[12px] font-semibold hover:bg-[#FF3B5C]/28 cursor-pointer"
                 >
                   Confirm
                 </button>
@@ -300,7 +314,7 @@ export function SettingsModal({
               <button
                 type="button"
                 onClick={() => setConfirmReset(true)}
-                className="text-[13px] font-medium text-[#FF6B79] hover:text-[#FF8590] transition-colors cursor-pointer"
+                className="text-[13px] font-medium text-[#FF7B93] hover:text-[#FF9AAD] transition-colors cursor-pointer"
               >
                 Reset
               </button>

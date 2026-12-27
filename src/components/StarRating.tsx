@@ -11,8 +11,8 @@ export function StarIcon({
   className = '',
   accent = 'amber',
 }: StarIconProps) {
-  const fill = filled ? (accent === 'amber' ? '#FFB020' : '#F4F5F7') : 'none';
-  const stroke = filled ? (accent === 'amber' ? '#FFB020' : '#F4F5F7') : '#464C58';
+  const fill = filled ? (accent === 'amber' ? '#FFBA3B' : '#F4F7FB') : 'rgba(20, 26, 38, 0.7)';
+  const stroke = filled ? (accent === 'amber' ? '#FFE299' : '#FFFFFF') : '#38445C';
 
   return (
     <svg
@@ -21,12 +21,17 @@ export function StarIcon({
       viewBox="0 0 24 24"
       fill={fill}
       stroke={stroke}
-      strokeWidth={filled ? 1.5 : 1.75}
+      strokeWidth={filled ? 1.1 : 1.5}
       strokeLinejoin="round"
       aria-hidden="true"
       className={className}
+      style={
+        filled && accent === 'amber'
+          ? { filter: 'drop-shadow(0 0 6px rgba(255, 174, 43, 0.55))' }
+          : undefined
+      }
     >
-      <path d="M12 2.9l2.74 5.55 6.12.89-4.43 4.32 1.05 6.1L12 16.88 6.52 19.76l1.05-6.1-4.43-4.32 6.12-.89L12 2.9z" />
+      <path d="M12 2.6l2.82 5.72 6.31.92-4.56 4.45 1.08 6.28L12 17l-5.65 2.97 1.08-6.28L2.87 9.24l6.31-.92L12 2.6z" />
     </svg>
   );
 }

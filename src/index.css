@@ -1,22 +1,21 @@
 @import "tailwindcss";
 
 :root {
-  --bg-canvas: #141517;
-  --bg-board: #191b1f;
-  --bg-surface: #1e2126;
-  --bg-elevated: #252930;
-  --line-subtle: #282c34;
-  --line-strong: #373c47;
-  --ink-primary: #f2f3f5;
-  --ink-secondary: #9aa1ad;
-  --ink-muted: #656c78;
-  --laser-primary: #ff3b4e;
-  --laser-primary-soft: rgba(255, 59, 78, 0.34);
-  --laser-amber: #ffb020;
-  --laser-amber-soft: rgba(255, 176, 32, 0.34);
-  --optical-white: #f4f5f7;
-  --obstacle-fill: #2d3139;
-  --obstacle-stroke: #3f4550;
+  --bg-void: #080a0f;
+  --bg-canvas: #0b0e14;
+  --bg-board: #10141d;
+  --bg-surface: #141923;
+  --bg-elevated: #1b2230;
+  --line-subtle: #1f2736;
+  --line-strong: #2e394f;
+  --ink-primary: #f4f7fb;
+  --ink-secondary: #98a4b8;
+  --ink-muted: #5f6c82;
+  --laser-cyan: #00e5ff;
+  --laser-cyan-deep: #0088ff;
+  --laser-amber: #ffae2b;
+  --laser-amber-deep: #ff5e00;
+  --optical-white: #f2f6fc;
 }
 
 @layer base {
@@ -26,7 +25,7 @@
     height: 100%;
     margin: 0;
     padding: 0;
-    background-color: var(--bg-canvas);
+    background-color: var(--bg-void);
     color: var(--ink-primary);
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     overscroll-behavior: none;
@@ -34,7 +33,7 @@
   }
 
   button:focus-visible {
-    outline: 2px solid rgba(244, 245, 247, 0.65);
+    outline: 2px solid rgba(0, 229, 255, 0.75);
     outline-offset: 2px;
   }
 }
@@ -43,10 +42,81 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Deep optical lab room ambient backdrop */
+.optical-room {
+  background-color: #080a0f;
+  background-image:
+    radial-gradient(ellipse 80% 58% at 50% 42%, rgba(22, 34, 54, 0.65) 0%, rgba(10, 14, 22, 0.35) 55%, rgba(8, 10, 15, 1) 100%),
+    radial-gradient(circle at 18% 22%, rgba(0, 200, 255, 0.06) 0%, transparent 40%),
+    radial-gradient(circle at 82% 76%, rgba(255, 160, 40, 0.045) 0%, transparent 42%);
+}
+
+/* Subtle fading engineering blueprint grid behind screens */
+.optical-grid-bg {
+  background-image:
+    linear-gradient(to right, rgba(120, 150, 200, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(120, 150, 200, 0.045) 1px, transparent 1px);
+  background-size: 44px 44px;
+  mask-image: radial-gradient(ellipse 75% 70% at 50% 50%, black 20%, transparent 80%);
+  -webkit-mask-image: radial-gradient(ellipse 75% 70% at 50% 50%, black 20%, transparent 80%);
+}
+
+/* Machined anodized aluminum optical chassis */
+.board-chassis {
+  background: linear-gradient(155deg, #1b2230 0%, #10141d 45%, #0c1017 100%);
+  border: 1px solid rgba(155, 185, 235, 0.14);
+  box-shadow:
+    0 24px 64px rgba(0, 0, 0, 0.65),
+    0 4px 16px rgba(0, 0, 0, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.55);
+}
+
+/* Sleek machined modal panel */
+.hardware-panel {
+  background: linear-gradient(165deg, #171d29 0%, #10151f 100%);
+  border: 1px solid rgba(145, 175, 225, 0.15);
+  box-shadow:
+    0 32px 80px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(255, 255, 255, 0.09);
+}
+
+/* Primary luminous optical action button */
+.btn-optical-primary {
+  background: linear-gradient(180deg, #ffffff 0%, #dce7f5 100%);
+  color: #090d14;
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.9) inset,
+    0 8px 24px rgba(0, 229, 255, 0.2),
+    0 2px 6px rgba(0, 0, 0, 0.45);
+}
+.btn-optical-primary:hover {
+  background: linear-gradient(180deg, #ffffff 0%, #ecf5ff 100%);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 1) inset,
+    0 10px 30px rgba(0, 229, 255, 0.34),
+    0 3px 10px rgba(0, 0, 0, 0.45);
+}
+
+/* Secondary brushed dark titanium button */
+.btn-optical-secondary {
+  background: linear-gradient(180deg, #1a2130 0%, #131823 100%);
+  color: #e6ecf6;
+  border: 1px solid rgba(140, 170, 220, 0.16);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 2px 8px rgba(0, 0, 0, 0.35);
+}
+.btn-optical-secondary:hover {
+  background: linear-gradient(180deg, #212a3d 0%, #171e2b 100%);
+  border-color: rgba(160, 200, 255, 0.3);
+}
+
 @keyframes modalEnter {
   from {
     opacity: 0;
-    transform: translateY(10px) scale(0.985);
+    transform: translateY(12px) scale(0.975);
   }
   to {
     opacity: 1;
@@ -66,32 +136,52 @@
 @keyframes starPop {
   0% {
     opacity: 0;
-    transform: scale(0.5);
+    transform: scale(0.45) rotate(-12deg);
   }
   65% {
     opacity: 1;
-    transform: scale(1.12);
+    transform: scale(1.16) rotate(4deg);
   }
   100% {
     opacity: 1;
-    transform: scale(1);
+    transform: scale(1) rotate(0deg);
   }
 }
 
 @keyframes pulseRing {
   0% {
-    transform: scale(0.7);
-    opacity: 0.9;
+    transform: scale(0.65);
+    opacity: 0.95;
   }
   100% {
-    transform: scale(1.75);
+    transform: scale(2.05);
     opacity: 0;
+  }
+}
+
+@keyframes slowSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes energyBreath {
+  0%, 100% {
+    opacity: 0.72;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.06);
   }
 }
 
 @keyframes tutorialDash {
   from {
-    stroke-dashoffset: 24;
+    stroke-dashoffset: 32;
   }
   to {
     stroke-dashoffset: 0;
@@ -99,7 +189,7 @@
 }
 
 .animate-modal-enter {
-  animation: modalEnter 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: modalEnter 240ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .animate-fade-in {
@@ -108,17 +198,29 @@
 
 .animate-star-pop {
   opacity: 0;
-  animation: starPop 360ms cubic-bezier(0.2, 0.9, 0.25, 1.15) forwards;
+  animation: starPop 420ms cubic-bezier(0.2, 0.9, 0.25, 1.2) forwards;
 }
 
 .animate-pulse-ring {
   transform-box: fill-box;
   transform-origin: center;
-  animation: pulseRing 700ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: pulseRing 760ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-slow-spin {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: slowSpin 7s linear infinite;
+}
+
+.animate-energy-breath {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: energyBreath 2.1s ease-in-out infinite;
 }
 
 .animate-tutorial-dash {
-  animation: tutorialDash 900ms linear infinite;
+  animation: tutorialDash 800ms linear infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -126,6 +228,8 @@
   .animate-fade-in,
   .animate-star-pop,
   .animate-pulse-ring,
+  .animate-slow-spin,
+  .animate-energy-breath,
   .animate-tutorial-dash {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;

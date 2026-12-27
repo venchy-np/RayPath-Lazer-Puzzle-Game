@@ -4,143 +4,126 @@ interface TutorialDiagramProps {
   id: TutorialId;
 }
 
-/** Minimalist animated SVG diagrams introducing each puzzle mechanic visually. */
+/** Minimal non-square SVG diagrams matching the updated optical shapes. */
 export function TutorialDiagram({ id }: TutorialDiagramProps) {
   return (
-    <div className="flex items-center justify-center rounded-xl bg-[#141517] border border-[#282C34] p-4">
+    <div className="flex items-center justify-center rounded-xl bg-[#090D15] border border-white/[0.08] p-4 shadow-inner">
       <svg
-        viewBox="0 0 260 110"
+        viewBox="0 0 260 112"
         className="w-full max-w-[260px] h-auto"
         aria-hidden="true"
       >
-        {/* Subtle background grid */}
-        <g stroke="#24272E" strokeWidth="1">
-          <line x1="20" y1="55" x2="240" y2="55" />
-          <line x1="65" y1="15" x2="65" y2="95" />
-          <line x1="130" y1="15" x2="130" y2="95" />
-          <line x1="195" y1="15" x2="195" y2="95" />
+        <defs>
+          <filter id="tut-glow-cyan" x="-40%" y="-40%" width="180%" height="180%">
+            <feGaussianBlur stdDeviation="2.6" result="b" />
+            <feMerge>
+              <feMergeNode in="b" />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
+          <filter id="tut-glow-amber" x="-40%" y="-40%" width="180%" height="180%">
+            <feGaussianBlur stdDeviation="2.6" result="b" />
+            <feMerge>
+              <feMergeNode in="b" />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
+        </defs>
+
+        <g stroke="#182030" strokeWidth="1">
+          <line x1="20" y1="56" x2="240" y2="56" />
+          <line x1="65" y1="14" x2="65" y2="98" />
+          <line x1="130" y1="14" x2="130" y2="98" />
+          <line x1="195" y1="14" x2="195" y2="98" />
         </g>
 
         {id === 'mirrors' && (
           <g>
-            {/* Beam path: Emitter -> Mirror -> Target */}
-            <path d="M 42 55 L 130 55 L 130 22" fill="none" stroke="#FF3B4E" strokeWidth="5" strokeOpacity="0.28" strokeLinecap="round" strokeLinejoin="round" />
-            <path d="M 42 55 L 130 55 L 130 22" fill="none" stroke="#FF3B4E" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" strokeDasharray="12 12" className="animate-tutorial-dash" />
-            {/* Emitter */}
-            <rect x="26" y="42" width="22" height="26" rx="4" fill="#252930" stroke="#454B57" strokeWidth="1.5" />
-            <circle cx="48" cy="55" r="3" fill="#FF3B4E" />
-            {/* Mirror '/' */}
-            <circle cx="130" cy="55" r="18" fill="none" stroke="#3A404B" strokeWidth="1.2" strokeDasharray="3 3" />
-            <line x1="116" y1="69" x2="144" y2="41" stroke="#F4F5F7" strokeWidth="4.5" strokeLinecap="round" />
-            {/* Target */}
-            <circle cx="130" cy="20" r="9" fill="#FF3B4E" fillOpacity="0.22" stroke="#F4F5F7" strokeWidth="2" />
-            <circle cx="130" cy="20" r="3.5" fill="#FFFFFF" />
-            {/* Subtle rotation hint arc */}
-            <path d="M 150 48 A 22 22 0 0 1 149 65" fill="none" stroke="#9AA1AD" strokeWidth="1.3" strokeLinecap="round" />
-            <polyline points="146,61 149,66 153,62" fill="none" stroke="#9AA1AD" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M 42 56 L 130 56 L 130 22" fill="none" stroke="#00E5FF" strokeWidth="7" strokeOpacity="0.22" strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M 42 56 L 130 56 L 130 22" fill="none" stroke="#00E5FF" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" strokeDasharray="16 16" className="animate-tutorial-dash" filter="url(#tut-glow-cyan)" />
+            <path d="M 42 56 L 130 56 L 130 22" fill="none" stroke="#FFFFFF" strokeWidth="0.9" strokeLinecap="round" strokeLinejoin="round" strokeOpacity="0.9" />
+            {/* Tapered circular emitter */}
+            <path d="M 32 45 L 48 50 L 48 62 L 32 67 Z" fill="#1D2636" stroke="#4D6185" strokeWidth="1.4" strokeLinejoin="round" />
+            <circle cx="30" cy="56" r="11" fill="#1D2636" stroke="#00E5FF" strokeWidth="1.5" />
+            <circle cx="30" cy="56" r="4" fill="#FFFFFF" />
+            {/* Minimal floating mirror blade */}
+            <circle cx="130" cy="56" r="18" fill="none" stroke="#2D3C57" strokeWidth="1" />
+            <line x1="115" y1="71" x2="145" y2="41" stroke="#00E5FF" strokeWidth="7" strokeOpacity="0.35" strokeLinecap="round" />
+            <line x1="115" y1="71" x2="145" y2="41" stroke="#FFFFFF" strokeWidth="4.2" strokeLinecap="round" />
+            {/* Crystal prism target */}
+            <polygon points="130,10 140,20 130,30 120,20" fill="#00E5FF" fillOpacity="0.4" stroke="#FFFFFF" strokeWidth="1.5" filter="url(#tut-glow-cyan)" />
+            <circle cx="130" cy="20" r="2.8" fill="#FFFFFF" />
           </g>
         )}
 
         {id === 'obstacles' && (
           <g>
-            {/* Beam hits obstacle and stops */}
-            <path d="M 42 55 L 114 55" fill="none" stroke="#FF3B4E" strokeWidth="5" strokeOpacity="0.28" strokeLinecap="round" />
-            <path d="M 42 55 L 114 55" fill="none" stroke="#FF3B4E" strokeWidth="2.2" strokeLinecap="round" strokeDasharray="10 10" className="animate-tutorial-dash" />
-            {/* Emitter */}
-            <rect x="26" y="42" width="22" height="26" rx="4" fill="#252930" stroke="#454B57" strokeWidth="1.5" />
-            <circle cx="48" cy="55" r="3" fill="#FF3B4E" />
-            {/* Obstacle */}
-            <rect x="115" y="38" width="32" height="34" rx="4" fill="#2B2F37" stroke="#4A5160" strokeWidth="1.5" />
-            <line x1="121" y1="44" x2="141" y2="66" stroke="#3E4450" strokeWidth="1.4" />
-            <line x1="141" y1="44" x2="121" y2="66" stroke="#3E4450" strokeWidth="1.4" />
-            {/* Unlit target behind block */}
-            <circle cx="205" cy="55" r="10" fill="none" stroke="#656C78" strokeWidth="2" />
-            <circle cx="205" cy="55" r="2.5" fill="#656C78" />
+            <path d="M 42 56 L 112 56" fill="none" stroke="#00E5FF" strokeWidth="7" strokeOpacity="0.22" strokeLinecap="round" />
+            <path d="M 42 56 L 112 56" fill="none" stroke="#00E5FF" strokeWidth="2.4" strokeLinecap="round" strokeDasharray="14 14" className="animate-tutorial-dash" filter="url(#tut-glow-cyan)" />
+            <path d="M 32 45 L 48 50 L 48 62 L 32 67 Z" fill="#1D2636" stroke="#4D6185" strokeWidth="1.4" strokeLinejoin="round" />
+            <circle cx="30" cy="56" r="11" fill="#1D2636" stroke="#00E5FF" strokeWidth="1.5" />
+            {/* Hexagonal deflector obstacle */}
+            <polygon points="130,35 148,45.5 148,66.5 130,77 112,66.5 112,45.5" fill="#1C2433" stroke="#4A5A78" strokeWidth="1.5" strokeLinejoin="round" />
+            <polygon points="130,44 140,50 140,62 130,68 120,62 120,50" fill="#10151F" stroke="#2D394F" strokeWidth="1" strokeLinejoin="round" />
+            <polygon points="205,44 217,56 205,68 193,56" fill="#151C28" stroke="#53627D" strokeWidth="1.5" />
           </g>
         )}
 
         {id === 'absorber-charge' && (
           <g>
-            {/* Incoming beam */}
-            <path d="M 42 55 L 112 55" fill="none" stroke="#FF3B4E" strokeWidth="5" strokeOpacity="0.28" strokeLinecap="round" />
-            <path d="M 42 55 L 112 55" fill="none" stroke="#FF3B4E" strokeWidth="2.2" strokeLinecap="round" strokeDasharray="10 10" className="animate-tutorial-dash" />
-            {/* Emitter */}
-            <rect x="26" y="42" width="22" height="26" rx="4" fill="#252930" stroke="#454B57" strokeWidth="1.5" />
-            <circle cx="48" cy="55" r="3" fill="#FF3B4E" />
-            {/* Absorber charging */}
-            <rect x="112" y="35" width="40" height="40" rx="6" fill="#22252C" stroke="#535A68" strokeWidth="1.5" />
-            <circle cx="132" cy="55" r="13" fill="none" stroke="#383E49" strokeWidth="3" />
-            <circle cx="132" cy="55" r="13" fill="none" stroke="#FFB020" strokeWidth="3" strokeDasharray="58 24" strokeLinecap="round" transform="rotate(-90 132 55)" />
-            <rect x="128" y="51" width="8" height="8" rx="1.5" transform="rotate(45 132 55)" fill="#FFB020" />
-            {/* Output arrow */}
-            <polyline points="154,50 162,55 154,60" fill="none" stroke="#FFB020" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-            {/* Target ahead */}
-            <circle cx="205" cy="55" r="10" fill="none" stroke="#F4F5F7" strokeWidth="2" />
-            <circle cx="205" cy="55" r="2.5" fill="#F4F5F7" />
+            <path d="M 42 56 L 110 56" fill="none" stroke="#00E5FF" strokeWidth="7" strokeOpacity="0.22" strokeLinecap="round" />
+            <path d="M 42 56 L 110 56" fill="none" stroke="#00E5FF" strokeWidth="2.4" strokeLinecap="round" strokeDasharray="14 14" className="animate-tutorial-dash" filter="url(#tut-glow-cyan)" />
+            <path d="M 32 45 L 48 50 L 48 62 L 32 67 Z" fill="#1D2636" stroke="#4D6185" strokeWidth="1.4" strokeLinejoin="round" />
+            <circle cx="30" cy="56" r="11" fill="#1D2636" stroke="#00E5FF" strokeWidth="1.5" />
+            {/* Circular orbital fusion absorber */}
+            <circle cx="132" cy="56" r="18" fill="#141A24" stroke="#3B4963" strokeWidth="1.4" />
+            <circle cx="132" cy="56" r="15" fill="none" stroke="#FFAE2B" strokeWidth="3" strokeDasharray="66 32" strokeLinecap="round" transform="rotate(-90 132 56)" filter="url(#tut-glow-amber)" />
+            <circle cx="132" cy="56" r="6" fill="#FFD166" />
+            <polygon points="153,51 162,56 153,61" fill="#FFAE2B" />
+            <polygon points="205,44 217,56 205,68 193,56" fill="#151C28" stroke="#8598B8" strokeWidth="1.5" />
           </g>
         )}
 
         {id === 'absorber-source' && (
           <g>
-            {/* Primary red beam into absorber */}
-            <path d="M 38 55 L 92 55" fill="none" stroke="#FF3B4E" strokeWidth="5" strokeOpacity="0.28" strokeLinecap="round" />
-            <path d="M 38 55 L 92 55" fill="none" stroke="#FF3B4E" strokeWidth="2.2" strokeLinecap="round" strokeDasharray="10 10" className="animate-tutorial-dash" />
-            {/* Emitter */}
-            <rect x="22" y="42" width="20" height="26" rx="4" fill="#252930" stroke="#454B57" strokeWidth="1.5" />
-            <circle cx="42" cy="55" r="3" fill="#FF3B4E" />
-            {/* Secondary amber beam out of absorber -> mirror -> target */}
-            <path d="M 130 55 L 185 55 L 185 24" fill="none" stroke="#FFB020" strokeWidth="5" strokeOpacity="0.28" strokeLinecap="round" strokeLinejoin="round" />
-            <path d="M 130 55 L 185 55 L 185 24" fill="none" stroke="#FFB020" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" strokeDasharray="10 10" className="animate-tutorial-dash" />
-            {/* Absorber charged */}
-            <rect x="92" y="37" width="36" height="36" rx="6" fill="#262520" stroke="#FFB020" strokeWidth="1.5" />
-            <circle cx="110" cy="55" r="11" fill="none" stroke="#FFB020" strokeWidth="2.5" />
-            <rect x="106.5" y="51.5" width="7" height="7" rx="1" transform="rotate(45 110 55)" fill="#FFB020" />
-            {/* Mirror */}
-            <line x1="173" y1="67" x2="197" y2="43" stroke="#F4F5F7" strokeWidth="4" strokeLinecap="round" />
-            {/* Target */}
-            <circle cx="185" cy="20" r="8" fill="#FFB020" fillOpacity="0.26" stroke="#F4F5F7" strokeWidth="2" />
-            <circle cx="185" cy="20" r="3" fill="#FFFFFF" />
+            <path d="M 38 56 L 92 56" fill="none" stroke="#00E5FF" strokeWidth="7" strokeOpacity="0.22" strokeLinecap="round" />
+            <path d="M 38 56 L 92 56" fill="none" stroke="#00E5FF" strokeWidth="2.4" strokeLinecap="round" strokeDasharray="12 12" className="animate-tutorial-dash" filter="url(#tut-glow-cyan)" />
+            <path d="M 28 45 L 44 50 L 44 62 L 28 67 Z" fill="#1D2636" stroke="#4D6185" strokeWidth="1.4" strokeLinejoin="round" />
+            <circle cx="26" cy="56" r="10" fill="#1D2636" stroke="#00E5FF" strokeWidth="1.5" />
+            <path d="M 128 56 L 185 56 L 185 24" fill="none" stroke="#FFAE2B" strokeWidth="7" strokeOpacity="0.24" strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M 128 56 L 185 56 L 185 24" fill="none" stroke="#FFAE2B" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" strokeDasharray="12 12" className="animate-tutorial-dash" filter="url(#tut-glow-amber)" />
+            <circle cx="110" cy="56" r="17" fill="#291E0D" stroke="#FFAE2B" strokeWidth="2" filter="url(#tut-glow-amber)" />
+            <circle cx="110" cy="56" r="6.5" fill="#FFFFFF" />
+            <line x1="172" y1="69" x2="198" y2="43" stroke="#FFAE2B" strokeWidth="6" strokeOpacity="0.4" strokeLinecap="round" />
+            <line x1="172" y1="69" x2="198" y2="43" stroke="#FFFFFF" strokeWidth="4" strokeLinecap="round" />
+            <polygon points="185,11 195,21 185,31 175,21" fill="#FFAE2B" fillOpacity="0.42" stroke="#FFFFFF" strokeWidth="1.5" filter="url(#tut-glow-amber)" />
           </g>
         )}
 
         {id === 'circuits' && (
           <g>
-            {/* Straight beam passing through target 1 into absorber splitting to target 2 */}
-            <path d="M 38 55 L 130 55" fill="none" stroke="#FF3B4E" strokeWidth="4.5" strokeOpacity="0.3" strokeLinecap="round" />
-            <path d="M 38 55 L 130 55" fill="none" stroke="#FF3B4E" strokeWidth="2.2" strokeLinecap="round" strokeDasharray="10 10" className="animate-tutorial-dash" />
-            <path d="M 148 55 L 214 55" fill="none" stroke="#FFB020" strokeWidth="4.5" strokeOpacity="0.3" strokeLinecap="round" />
-            <path d="M 148 55 L 214 55" fill="none" stroke="#FFB020" strokeWidth="2.2" strokeLinecap="round" strokeDasharray="10 10" className="animate-tutorial-dash" />
-            {/* Emitter */}
-            <rect x="22" y="43" width="20" height="24" rx="4" fill="#252930" stroke="#454B57" strokeWidth="1.5" />
-            <circle cx="42" cy="55" r="3" fill="#FF3B4E" />
-            {/* Pass-through Target 1 */}
-            <circle cx="84" cy="55" r="9" fill="#FF3B4E" fillOpacity="0.25" stroke="#F4F5F7" strokeWidth="2" />
-            <circle cx="84" cy="55" r="3" fill="#FFFFFF" />
-            {/* Absorber */}
-            <rect x="122" y="38" width="32" height="34" rx="5" fill="#262520" stroke="#FFB020" strokeWidth="1.5" />
-            <circle cx="138" cy="55" r="9" fill="none" stroke="#FFB020" strokeWidth="2.2" />
-            {/* Target 2 */}
-            <circle cx="216" cy="55" r="9" fill="#FFB020" fillOpacity="0.25" stroke="#F4F5F7" strokeWidth="2" />
-            <circle cx="216" cy="55" r="3" fill="#FFFFFF" />
+            <path d="M 38 56 L 122 56" fill="none" stroke="#00E5FF" strokeWidth="7" strokeOpacity="0.24" strokeLinecap="round" />
+            <path d="M 38 56 L 122 56" fill="none" stroke="#00E5FF" strokeWidth="2.4" strokeLinecap="round" strokeDasharray="12 12" className="animate-tutorial-dash" filter="url(#tut-glow-cyan)" />
+            <path d="M 154 56 L 210 56" fill="none" stroke="#FFAE2B" strokeWidth="7" strokeOpacity="0.24" strokeLinecap="round" />
+            <path d="M 154 56 L 210 56" fill="none" stroke="#FFAE2B" strokeWidth="2.4" strokeLinecap="round" strokeDasharray="12 12" className="animate-tutorial-dash" filter="url(#tut-glow-amber)" />
+            <circle cx="28" cy="56" r="10" fill="#1D2636" stroke="#00E5FF" strokeWidth="1.5" />
+            <polygon points="81,45 92,56 81,67 70,56" fill="#00E5FF" fillOpacity="0.38" stroke="#FFFFFF" strokeWidth="1.5" filter="url(#tut-glow-cyan)" />
+            <circle cx="138" cy="56" r="15" fill="#291E0D" stroke="#FFAE2B" strokeWidth="2" />
+            <polygon points="214,45 225,56 214,67 203,56" fill="#FFAE2B" fillOpacity="0.38" stroke="#FFFFFF" strokeWidth="1.5" filter="url(#tut-glow-amber)" />
           </g>
         )}
 
         {id === 'fixed-mirrors' && (
           <g>
-            {/* Beam reflecting off a pinned mirror */}
-            <path d="M 42 55 L 130 55 L 130 22" fill="none" stroke="#FF3B4E" strokeWidth="5" strokeOpacity="0.28" strokeLinecap="round" strokeLinejoin="round" />
-            <path d="M 42 55 L 130 55 L 130 22" fill="none" stroke="#FF3B4E" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" strokeDasharray="10 10" className="animate-tutorial-dash" />
-            <rect x="26" y="42" width="22" height="26" rx="4" fill="#252930" stroke="#454B57" strokeWidth="1.5" />
-            <circle cx="48" cy="55" r="3" fill="#FF3B4E" />
-            {/* Fixed pinned plate */}
-            <rect x="110" y="35" width="40" height="40" rx="5" fill="#22252B" stroke="#3D434E" strokeWidth="1.5" />
-            <circle cx="116" cy="41" r="2" fill="#6F7785" />
-            <circle cx="144" cy="41" r="2" fill="#6F7785" />
-            <circle cx="116" cy="69" r="2" fill="#6F7785" />
-            <circle cx="144" cy="69" r="2" fill="#6F7785" />
-            <line x1="118" y1="67" x2="142" y2="43" stroke="#C7CDD6" strokeWidth="4" strokeLinecap="round" />
-            <circle cx="130" cy="20" r="8" fill="#FF3B4E" fillOpacity="0.24" stroke="#F4F5F7" strokeWidth="2" />
-            <circle cx="130" cy="20" r="3" fill="#FFFFFF" />
+            <path d="M 42 56 L 130 56 L 130 22" fill="none" stroke="#00E5FF" strokeWidth="7" strokeOpacity="0.22" strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M 42 56 L 130 56 L 130 22" fill="none" stroke="#00E5FF" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" strokeDasharray="12 12" className="animate-tutorial-dash" filter="url(#tut-glow-cyan)" />
+            <circle cx="30" cy="56" r="10" fill="#1D2636" stroke="#00E5FF" strokeWidth="1.5" />
+            {/* Minimal pinned fixed mirror blade (no square plate) */}
+            <line x1="115" y1="71" x2="145" y2="41" stroke="#00E5FF" strokeWidth="6" strokeOpacity="0.35" strokeLinecap="round" />
+            <line x1="115" y1="71" x2="145" y2="41" stroke="#D1E1F5" strokeWidth="4" strokeLinecap="round" />
+            <circle cx="115" cy="71" r="3.5" fill="#242E40" stroke="#9BB0CF" strokeWidth="1.3" />
+            <circle cx="145" cy="41" r="3.5" fill="#242E40" stroke="#9BB0CF" strokeWidth="1.3" />
+            <polygon points="130,10 140,20 130,30 120,20" fill="#00E5FF" fillOpacity="0.38" stroke="#FFFFFF" strokeWidth="1.5" filter="url(#tut-glow-cyan)" />
           </g>
         )}
       </svg>
