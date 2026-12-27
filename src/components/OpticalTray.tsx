@@ -208,7 +208,7 @@ export function OpticalTray({
                     }
                   : undefined
               }
-              className={`group relative flex flex-col items-center justify-center w-[76px] h-[62px] px-2 rounded-[14px] border transition-all duration-200 shrink-0 select-none ${
+              className={`group relative flex flex-col items-center justify-center w-[66px] sm:w-[76px] h-[56px] sm:h-[62px] px-1.5 sm:px-2 rounded-[14px] border transition-all duration-200 shrink-0 select-none ${
                 isPlaced
                   ? isReturnSlot
                     ? 'border-[#7DF6FF]/85 bg-[#00E5FF]/[0.16] text-white shadow-[0_0_16px_rgba(0,229,255,0.28)] scale-[1.03]'

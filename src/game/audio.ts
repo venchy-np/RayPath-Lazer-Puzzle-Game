@@ -6,6 +6,8 @@
  *   target chime, sequential star pops, hint pulse, streak sparkle, and UI taps.
  */
 
+import { triggerNativeHaptic } from '../mobile/capacitorBridge';
+
 interface ChordVoicing {
   bass: number;
   pad: number[];
@@ -297,14 +299,8 @@ class LaserAudioEngine {
   }
 
   private vibrate(ms: number | number[]): void {
-    if (!this.hapticsEnabled || typeof navigator === 'undefined' || !navigator.vibrate) {
-      return;
-    }
-    try {
-      navigator.vibrate(ms);
-    } catch {
-      // Ignore unsupported environments
-    }
+    if (!this.hapticsEnabled) return;
+    triggerNativeHaptic(ms);
   }
 
   /** Subtle minimalist UI touch click for interactive buttons. */

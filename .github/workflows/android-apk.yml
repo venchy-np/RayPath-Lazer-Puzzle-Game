@@ -1,0 +1,84 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build-android-apk:
+    name: Build Raypath Android APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK 36 & Build Tools
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Install Node dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Verify TypeScript & Game Engine Tests
+        run: |
+          npm run lint
+          npx tsx --test src/game/engine.test.ts
+
+      - name: Build web bundle & sync Capacitor Android
+        run: |
+          npm run build
+          npx cap sync android
+
+      - name: Read app version metadata
+        id: meta
+        run: |
+          VERSION_NAME=$(node -p "require('./package.json').version || '1.0.0'")
+          VERSION_CODE=${GITHUB_RUN_NUMBER:-1}
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "Building Raypath v${VERSION_NAME} (versionCode ${VERSION_CODE})"
+
+      - name: Build installable Android APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug \
+            -PappVersionCode=${{ steps.meta.outputs.version_code }} \
+            -PappVersionName=${{ steps.meta.outputs.version_name }} \
+            --no-daemon
+
+      - name: Package & rename APK artifact
+        run: |
+          mkdir -p release-apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk \
+            "release-apk/Raypath-v${{ steps.meta.outputs.version_name }}-b${{ steps.meta.outputs.version_code }}.apk"
+
+      - name: Upload Android APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Raypath-Android-APK-v${{ steps.meta.outputs.version_name }}-b${{ steps.meta.outputs.version_code }}
+          path: release-apk/*.apk
+          if-no-files-found: error
+          retention-days: 30

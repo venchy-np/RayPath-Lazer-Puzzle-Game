@@ -418,103 +418,105 @@ export function GameHud({
       <div className="pointer-events-none fixed inset-0 optical-grid-bg" aria-hidden="true" />
 
       {/* Top Instrument Bar */}
-      <header className="relative z-10 shrink-0 h-14 px-2.5 sm:px-6 border-b border-white/[0.07] bg-[#0B0F17]/75 flex items-center justify-between gap-1">
-        <div className="flex items-center">
-          <button
-            type="button"
-            onClick={onOpenLevels}
-            aria-label="Back to levels"
-            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-[#C8D3E6] hover:bg-white/[0.07] hover:text-white active:scale-92 transition-all cursor-pointer"
-          >
-            <ChevronLeft className="w-5 h-5" strokeWidth={2} />
-          </button>
-        </div>
-
-        <div className="flex flex-col sm:flex-row items-center gap-0.5 sm:gap-3 min-w-0">
-          <div className="flex items-center gap-1.5 sm:gap-3">
-            <span
-              className="text-[14px] sm:text-[15px] font-semibold text-[#F4F7FB] tabular-nums whitespace-nowrap"
-              data-testid="hud-level"
-            >
-              Level {String(level.id).padStart(2, '0')}
-            </span>
-            <span aria-hidden="true" className="text-[#3A4861]">
-              ·
-            </span>
-            <span
-              className="text-[12px] sm:text-[13px] text-[#98A6BD] tabular-nums whitespace-nowrap"
-              data-testid="hud-moves"
-            >
-              {moves} / {level.parMoves} moves
-            </span>
-          </div>
+      <header className="relative z-10 shrink-0 pt-[env(safe-area-inset-top)] border-b border-white/[0.07] bg-[#0B0F17]/78">
+        <div className="h-13 sm:h-14 px-2 sm:px-6 flex items-center justify-between gap-1">
           <div className="flex items-center">
-            <StarRow count={projectedStars} size={12} gap="gap-0.5" />
+            <button
+              type="button"
+              onClick={onOpenLevels}
+              aria-label="Back to levels"
+              className="min-w-[38px] min-h-[38px] sm:min-w-[40px] sm:min-h-[40px] flex items-center justify-center rounded-xl text-[#C8D3E6] hover:bg-white/[0.07] hover:text-white active:scale-92 transition-all cursor-pointer"
+            >
+              <ChevronLeft className="w-5 h-5" strokeWidth={2} />
+            </button>
           </div>
-        </div>
 
-        <div className="flex items-center gap-0.5">
-          <button
-            type="button"
-            data-sound="custom"
-            data-testid="btn-hint"
-            onClick={onRequestHint}
-            aria-label="Show a subtle hint"
-            title="Subtle hint (H)"
-            className={`min-w-[36px] min-h-[36px] sm:min-w-[38px] sm:min-h-[38px] flex items-center justify-center rounded-xl active:scale-92 transition-all cursor-pointer ${
-              hintTarget
-                ? 'text-[#7DF6FF] bg-[#00E5FF]/12 shadow-[0_0_12px_rgba(0,229,255,0.25)]'
-                : hintSuggested
-                  ? 'text-[#FFD166] hover:bg-[#FFD166]/10'
-                  : 'text-[#8D9CB5] hover:bg-white/[0.07] hover:text-white'
-            }`}
-          >
-            <Lightbulb className="w-[17px] h-[17px]" strokeWidth={1.85} />
-          </button>
-          <button
-            type="button"
-            onClick={onOpenTutorial}
-            aria-label="How to play"
-            className="hidden sm:flex min-w-[38px] min-h-[38px] items-center justify-center rounded-xl text-[#8D9CB5] hover:bg-white/[0.07] hover:text-white active:scale-92 transition-all cursor-pointer"
-          >
-            <HelpCircle className="w-[17px] h-[17px]" strokeWidth={1.85} />
-          </button>
-          <button
-            type="button"
-            onClick={onToggleMusic}
-            aria-label={musicEnabled ? 'Mute background music' : 'Unmute background music'}
-            className={`min-w-[36px] min-h-[36px] sm:min-w-[38px] sm:min-h-[38px] flex items-center justify-center rounded-xl active:scale-92 transition-all cursor-pointer ${
-              musicEnabled
-                ? 'text-[#8D9CB5] hover:bg-white/[0.07] hover:text-white'
-                : 'text-[#4F5E78] hover:bg-white/[0.07] hover:text-[#98A6BD]'
-            }`}
-          >
-            <Music className="w-[17px] h-[17px]" strokeWidth={1.85} />
-          </button>
-          <button
-            type="button"
-            data-sound="custom"
-            onClick={onToggleSound}
-            aria-label={soundEnabled ? 'Mute sound' : 'Unmute sound'}
-            className="min-w-[36px] min-h-[36px] sm:min-w-[38px] sm:min-h-[38px] flex items-center justify-center rounded-xl text-[#8D9CB5] hover:bg-white/[0.07] hover:text-white active:scale-92 transition-all cursor-pointer"
-          >
-            {soundEnabled ? (
-              <Volume2 className="w-[17px] h-[17px]" strokeWidth={1.85} />
-            ) : (
-              <VolumeX className="w-[17px] h-[17px]" strokeWidth={1.85} />
-            )}
-          </button>
+          <div className="flex flex-col sm:flex-row items-center gap-0.5 sm:gap-3 min-w-0">
+            <div className="flex items-center gap-1.5 sm:gap-3">
+              <span
+                className="text-[13px] sm:text-[15px] font-semibold text-[#F4F7FB] tabular-nums whitespace-nowrap"
+                data-testid="hud-level"
+              >
+                Level {String(level.id).padStart(2, '0')}
+              </span>
+              <span aria-hidden="true" className="text-[#3A4861]">
+                ·
+              </span>
+              <span
+                className="text-[12px] sm:text-[13px] text-[#98A6BD] tabular-nums whitespace-nowrap"
+                data-testid="hud-moves"
+              >
+                {moves} / {level.parMoves} moves
+              </span>
+            </div>
+            <div className="flex items-center">
+              <StarRow count={projectedStars} size={11} gap="gap-0.5" />
+            </div>
+          </div>
+
+          <div className="flex items-center gap-0.5">
+            <button
+              type="button"
+              data-sound="custom"
+              data-testid="btn-hint"
+              onClick={onRequestHint}
+              aria-label="Show a subtle hint"
+              title="Subtle hint (H)"
+              className={`min-w-[34px] min-h-[34px] sm:min-w-[38px] sm:min-h-[38px] flex items-center justify-center rounded-xl active:scale-92 transition-all cursor-pointer ${
+                hintTarget
+                  ? 'text-[#7DF6FF] bg-[#00E5FF]/12 shadow-[0_0_12px_rgba(0,229,255,0.25)]'
+                  : hintSuggested
+                    ? 'text-[#FFD166] hover:bg-[#FFD166]/10'
+                    : 'text-[#8D9CB5] hover:bg-white/[0.07] hover:text-white'
+              }`}
+            >
+              <Lightbulb className="w-[16px] h-[16px] sm:w-[17px] sm:h-[17px]" strokeWidth={1.85} />
+            </button>
+            <button
+              type="button"
+              onClick={onOpenTutorial}
+              aria-label="How to play"
+              className="flex min-w-[34px] min-h-[34px] sm:min-w-[38px] sm:min-h-[38px] items-center justify-center rounded-xl text-[#8D9CB5] hover:bg-white/[0.07] hover:text-white active:scale-92 transition-all cursor-pointer"
+            >
+              <HelpCircle className="w-[16px] h-[16px] sm:w-[17px] sm:h-[17px]" strokeWidth={1.85} />
+            </button>
+            <button
+              type="button"
+              onClick={onToggleMusic}
+              aria-label={musicEnabled ? 'Mute background music' : 'Unmute background music'}
+              className={`min-w-[34px] min-h-[34px] sm:min-w-[38px] sm:min-h-[38px] flex items-center justify-center rounded-xl active:scale-92 transition-all cursor-pointer ${
+                musicEnabled
+                  ? 'text-[#8D9CB5] hover:bg-white/[0.07] hover:text-white'
+                  : 'text-[#4F5E78] hover:bg-white/[0.07] hover:text-[#98A6BD]'
+              }`}
+            >
+              <Music className="w-[16px] h-[16px] sm:w-[17px] sm:h-[17px]" strokeWidth={1.85} />
+            </button>
+            <button
+              type="button"
+              data-sound="custom"
+              onClick={onToggleSound}
+              aria-label={soundEnabled ? 'Mute sound' : 'Unmute sound'}
+              className="min-w-[34px] min-h-[34px] sm:min-w-[38px] sm:min-h-[38px] flex items-center justify-center rounded-xl text-[#8D9CB5] hover:bg-white/[0.07] hover:text-white active:scale-92 transition-all cursor-pointer"
+            >
+              {soundEnabled ? (
+                <Volume2 className="w-[16px] h-[16px] sm:w-[17px] sm:h-[17px]" strokeWidth={1.85} />
+              ) : (
+                <VolumeX className="w-[16px] h-[16px] sm:w-[17px] sm:h-[17px]" strokeWidth={1.85} />
+              )}
+            </button>
+          </div>
         </div>
       </header>
 
       {/* Main Centered Playfield */}
-      <main className="relative z-10 flex-1 min-h-0 flex flex-col items-center justify-center px-4 py-3 sm:py-4 gap-3.5">
+      <main className="relative z-10 flex-1 min-h-0 flex flex-col items-center justify-center px-3 sm:px-4 py-2 sm:py-4 gap-2.5 sm:gap-3.5">
         <div
           key={level.id}
-          className={`w-full flex flex-col items-center gap-2.5 animate-board-enter ${
+          className={`w-full flex flex-col items-center gap-2 sm:gap-2.5 animate-board-enter ${
             hasTray
-              ? 'max-w-[min(92vw,500px,calc(100dvh-252px))]'
-              : 'max-w-[min(92vw,540px,calc(100dvh-180px))]'
+              ? 'max-w-[min(94vw,490px,calc(100dvh-238px))]'
+              : 'max-w-[min(94vw,530px,calc(100dvh-168px))]'
           }`}
         >
           {/* Quiet chapter / live near-miss guidance + crystal target pips */}
@@ -619,8 +621,8 @@ export function GameHud({
       </main>
 
       {/* Bottom Machined Thumb-Zone Control Dock */}
-      <footer className="relative z-10 shrink-0 h-[76px] px-4 pb-[env(safe-area-inset-bottom)] border-t border-white/[0.07] bg-[#0B0F17]/80 flex items-center justify-center">
-        <div className="w-full max-w-[430px] grid grid-cols-[1fr_1.45fr_1fr] gap-3 items-center">
+      <footer className="relative z-10 shrink-0 px-3 sm:px-4 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-white/[0.07] bg-[#0B0F17]/82 flex items-center justify-center">
+        <div className="w-full max-w-[430px] grid grid-cols-[1fr_1.45fr_1fr] gap-2.5 sm:gap-3 items-center">
           <button
             type="button"
             data-sound="custom"

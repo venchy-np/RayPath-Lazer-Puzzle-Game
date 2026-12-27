@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GameHud } from './components/GameHud';
+import { LaunchSplash } from './components/LaunchSplash';
 import { LevelSelect } from './components/LevelSelect';
 import { SettingsModal, TutorialModal, VictoryModal } from './components/Overlays';
 import { TitleScreen } from './components/TitleScreen';
 import { soundEngine } from './game/audio';
 import { nextFilterColor } from './game/colors';
+import {
+  initCapacitorImmersive,
+  registerAndroidBackHandler,
+} from './mobile/capacitorBridge';
 import {
   analyzeNearMiss,
   buildEffectiveLevel,
@@ -115,6 +120,15 @@ export default function App() {
   const [activeTutorial, setActiveTutorial] = useState<TutorialId | null>(null);
   const [victory, setVictory] = useState<VictorySnapshot | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [showSplash, setShowSplash] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('autostart') === '1' || params.get('skipSplash') === '1') {
+        return false;
+      }
+    }
+    return true;
+  });
 
   const rafRef = useRef<number | null>(null);
   const firedEventsRef = useRef<Set<number>>(new Set());
@@ -139,6 +153,7 @@ export default function App() {
   ]);
 
   useEffect(() => {
+    void initCapacitorImmersive();
     const unlock = () => soundEngine.unlockAndStartMusic();
     const onVisibility = () => soundEngine.setTabHidden(document.hidden);
     window.addEventListener('pointerdown', unlock, { once: true, passive: true });
@@ -693,6 +708,40 @@ export default function App() {
     victory,
   ]);
 
+  useEffect(() => {
+    return registerAndroidBackHandler(() => {
+      if (settingsOpen) {
+        setSettingsOpen(false);
+        return true;
+      }
+      if (activeTutorial) {
+        setProgress((prev) => markTutorialSeen(prev, activeTutorial));
+        setActiveTutorial(null);
+        return true;
+      }
+      if (victory) {
+        stopBeam();
+        setVictory(null);
+        setScreen('levels');
+        return true;
+      }
+      if (screen === 'playing') {
+        if (selectedTrayItemId) {
+          setSelectedTrayItemId(null);
+          return true;
+        }
+        stopBeam();
+        setScreen('levels');
+        return true;
+      }
+      if (screen === 'levels') {
+        setScreen('title');
+        return true;
+      }
+      return false;
+    });
+  }, [activeTutorial, screen, selectedTrayItemId, settingsOpen, stopBeam, victory]);
+
   const handleUpdateSettings = useCallback(
     (next: GameSettings) => {
       const turningSoundOn = !settings.sound && next.sound;
@@ -838,6 +887,10 @@ export default function App() {
           }}
           onClose={() => setSettingsOpen(false)}
         />
+      )}
+
+      {showSplash && (
+        <LaunchSplash skip={!showSplash} onDone={() => setShowSplash(false)} />
       )}
     </>
   );
